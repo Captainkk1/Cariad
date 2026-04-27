@@ -1,4 +1,3 @@
-@"
 __pycache__/
 *.pyc
 
@@ -26,4 +25,9 @@ htmlcov/
 outputs/
 results/
 tmp/
-"@ | Out-File -Encoding utf8 .gitignore
+
+# Datasets — never commit these to git
+celeba_raw/
+data/
+*.zip
+*.7z

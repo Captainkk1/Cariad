@@ -1,0 +1,184 @@
+"""End-to-end smoke test with synthetic data — runs without CelebA.
+
+Validates the entire pipeline (model → inference → discovery × 4 → evaluation)
+using a tiny random dataset so that:
+    * CI / local ``pytest`` passes in < 10 seconds
+    * Any import or API breakage is caught immediately
+
+Run:
+    pytest tests/test_smoke.py -v
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pytest
+import torch
+
+from src.discovery import ALL_METHODS, build
+from src.discovery.base import PredictedSlice
+from src.evaluation import (
+    ReferencePartition,
+    discovery_rate,
+    error_concentration,
+    error_recall,
+    evaluate_all,
+    precision,
+    purity_lift,
+    slice_iou,
+)
+from src.models import BinaryClassifier
+
+
+# ---------------------------------------------------------------------------
+# Fixtures
+# ---------------------------------------------------------------------------
+N_SAMPLES = 200
+FEAT_DIM = 32
+NUM_ATTRS = 5
+
+
+@pytest.fixture()
+def synthetic_predictions() -> pd.DataFrame:
+    rng = np.random.default_rng(42)
+    labels = rng.integers(0, 2, size=N_SAMPLES)
+    preds = labels.copy()
+    error_idx = rng.choice(N_SAMPLES, size=N_SAMPLES // 5, replace=False)
+    preds[error_idx] = 1 - preds[error_idx]
+    loss = np.where(preds != labels, rng.uniform(1.0, 3.0, N_SAMPLES), rng.uniform(0.0, 0.3, N_SAMPLES))
+
+    feats = rng.standard_normal((N_SAMPLES, FEAT_DIM)).astype(np.float32)
+    df = pd.DataFrame({
+        "sample_idx": np.arange(N_SAMPLES),
+        "label": labels,
+        "pred": preds,
+        "loss": loss,
+        "prob_0": 1.0 - loss / 4.0,
+        "prob_1": loss / 4.0,
+        "is_error": preds != labels,
+    })
+    feat_df = pd.DataFrame(feats, columns=[f"f{i}" for i in range(FEAT_DIM)])
+    return pd.concat([df, feat_df], axis=1)
+
+
+@pytest.fixture()
+def synthetic_attributes() -> pd.DataFrame:
+    rng = np.random.default_rng(7)
+    cols = {f"attr_{i}": rng.integers(0, 2, size=N_SAMPLES) for i in range(NUM_ATTRS)}
+    return pd.DataFrame(cols)
+
+
+@pytest.fixture()
+def synthetic_features(synthetic_predictions) -> np.ndarray:
+    feat_cols = [c for c in synthetic_predictions.columns if c.startswith("f") and c[1:].isdigit()]
+    return synthetic_predictions[feat_cols].to_numpy(dtype=np.float32)
+
+
+# ---------------------------------------------------------------------------
+# Model smoke test
+# ---------------------------------------------------------------------------
+class TestModel:
+    def test_forward_shape(self):
+        model = BinaryClassifier(pretrained=False, freeze_backbone=True)
+        x = torch.randn(2, 3, 224, 224)
+        out = model(x)
+        assert out.shape == (2, 2)
+
+    def test_feature_shape(self):
+        model = BinaryClassifier(pretrained=False, freeze_backbone=True)
+        x = torch.randn(2, 3, 224, 224)
+        feats = model.forward_features(x)
+        assert feats.shape == (2, 512)
+
+
+# ---------------------------------------------------------------------------
+# Discovery smoke tests — every algorithm runs without crashing
+# ---------------------------------------------------------------------------
+class TestDiscovery:
+    @pytest.mark.parametrize("method", ALL_METHODS)
+    def test_algorithm_returns_slices(self, method, synthetic_predictions, synthetic_features):
+        cfg = {
+            "num_slices": 4,
+            "loss_only": {"top_fraction": 0.3},
+            "loss_cluster": {"top_loss_fraction": 0.3, "feature_dim_reduce": 8},
+            "feature_gmm": {"n_components_per_class": 2, "feature_dim_reduce": 8},
+        }
+        algo = build(method, cfg)
+        meta = synthetic_predictions.drop(
+            columns=[c for c in synthetic_predictions.columns if c.startswith("f") and c[1:].isdigit()]
+        )
+        slices = algo(meta, synthetic_features)
+        assert isinstance(slices, list)
+        assert len(slices) > 0
+        for s in slices:
+            assert isinstance(s, PredictedSlice)
+            assert len(s.sample_indices) > 0
+
+
+# ---------------------------------------------------------------------------
+# Metric unit tests
+# ---------------------------------------------------------------------------
+class TestMetrics:
+    def test_slice_iou_perfect(self):
+        assert slice_iou([1, 2, 3], [1, 2, 3]) == 1.0
+
+    def test_slice_iou_disjoint(self):
+        assert slice_iou([1, 2], [3, 4]) == 0.0
+
+    def test_precision_all_errors(self):
+        errors = np.array([True, True, True, False, False])
+        assert precision([0, 1, 2], errors) == 1.0
+
+    def test_error_recall_partial(self):
+        errors = np.array([True, True, False, False])
+        assert error_recall([0], errors) == 0.5
+
+    def test_error_concentration_above_one(self):
+        errors = np.array([True, True, False, False, False, False, False, False, False, False])
+        ec = error_concentration([0, 1], errors)
+        assert ec > 1.0
+
+    def test_purity_lift(self):
+        pop = pd.DataFrame({"a": [1, 1, 0, 0, 0, 0, 0, 0], "b": [0, 1, 0, 1, 0, 1, 0, 1]})
+        lift, attr = purity_lift([0, 1], pop)
+        assert lift > 0.0
+        assert attr == "a"
+
+    def test_discovery_rate(self):
+        pred = [PredictedSlice(sample_indices=np.array([0, 1, 2]), score=1.0)]
+        ref = [ReferencePartition("a", 1, np.array([0, 1, 2]), 0.5, 10, 3)]
+        assert discovery_rate(pred, ref, iou_threshold=0.5) == 1.0
+
+
+# ---------------------------------------------------------------------------
+# Full pipeline integration
+# ---------------------------------------------------------------------------
+class TestEvaluateAll:
+    def test_returns_all_keys(self, synthetic_predictions, synthetic_attributes):
+        feat_cols = [c for c in synthetic_predictions.columns if c.startswith("f") and c[1:].isdigit()]
+        feats = synthetic_predictions[feat_cols].to_numpy(dtype=np.float32)
+        meta = synthetic_predictions.drop(columns=feat_cols)
+
+        cfg = {"num_slices": 3, "loss_cluster": {"top_loss_fraction": 0.3, "feature_dim_reduce": 8}}
+        algo = build("loss_cluster", cfg)
+        slices = algo(meta, feats)
+
+        ref = [
+            ReferencePartition(
+                attribute="attr_0", value=1,
+                sample_indices=np.where(synthetic_attributes["attr_0"].to_numpy() == 1)[0],
+                error_rate=0.3, group_size=100, size=30,
+            )
+        ]
+
+        result = evaluate_all(
+            slices, ref, meta,
+            all_attributes=synthetic_attributes,
+            n_total=N_SAMPLES,
+        )
+        for key in (
+            "precision", "best_error_recall", "mean_error_concentration",
+            "discovery_rate_iou25", "discovery_rate_iou50", "mean_purity_lift",
+        ):
+            assert key in result, f"Missing key: {key}"
+            assert isinstance(result[key], float)

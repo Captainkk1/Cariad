@@ -1,0 +1,50 @@
+# ---------------------------------------------------------------------------
+# Single config for the benchmark (optimised for Google Colab T4 GPU)
+# Trains in <10 minutes on free Colab; preserves the spurious-correlation
+# pattern needed by the error-mode-discovery benchmark.
+# ---------------------------------------------------------------------------
+
+run_name: blond_hair_benchmark
+
+data:
+  root: /content/celeba
+  target_attribute: Blond_Hair
+  image_size: 224
+  num_workers: 2
+  batch_size: 128
+  train_subset_size: 30000
+  # val uses full set (~19867 samples) for reliable evaluation metrics
+
+model:
+  pretrained: true
+  freeze_backbone: true
+
+train:
+  epochs: 3
+  lr: 1.0e-3
+  weight_decay: 1.0e-4
+  momentum: 0.9
+  optimizer: adam
+  device: cuda
+  log_interval: 50
+  seed: 42
+
+discovery:
+  method: loss_cluster
+  num_slices: 10
+  loss_only:
+    top_fraction: 0.10
+  loss_cluster:
+    top_loss_fraction: 0.10
+    feature_dim_reduce: 32
+  feature_gmm:
+    n_components_per_class: 5
+    feature_dim_reduce: 32
+
+evaluation:
+  topk_reference_partitions: 10
+  min_partition_size: 50
+  spurious_attribute: Male
+
+paths:
+  output_root: /content/outputs
