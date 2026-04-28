@@ -162,6 +162,16 @@ def topk_union_error_recall(
     return error_recall(_union_indices(predicted[: max(int(topk_slices), 0)]), errors)
 
 
+def topk_union_error_recall_map(
+    predicted: Sequence[PredictedSlice],
+    errors: np.ndarray,
+    topk_values: Sequence[int],
+) -> dict[int, float]:
+    """Recall@K for a small set of ranking budgets."""
+    ks = normalize_recall_ks(topk_values)
+    return {k: topk_union_error_recall(predicted, errors, topk_slices=k) for k in ks}
+
+
 def cumulative_union_error_recall(
     predicted: Sequence[PredictedSlice],
     errors: np.ndarray,
@@ -189,6 +199,18 @@ def _union_indices(predicted: Sequence[PredictedSlice]) -> np.ndarray:
         return np.empty(0, dtype=int)
     merged = np.concatenate(parts)
     return np.unique(merged.astype(int))
+
+
+def normalize_recall_ks(topk_values: int | Sequence[int] | None) -> list[int]:
+    """Normalise Recall@K configuration into sorted positive unique integers."""
+    if topk_values is None:
+        return [3]
+    if isinstance(topk_values, int):
+        values = [topk_values]
+    else:
+        values = [int(v) for v in topk_values]
+    clean = sorted({int(v) for v in values if int(v) > 0})
+    return clean or [3]
 
 
 def error_concentration(predicted_indices: Iterable[int], errors: np.ndarray) -> float:
@@ -306,7 +328,7 @@ def evaluate_all(
     predictions: pd.DataFrame,
     all_attributes: pd.DataFrame,
     n_total: int,
-    recall_topk_slices: int = 3,
+    recall_topk_slices: int | Sequence[int] = (1, 3, 5),
     exclude_attributes: Iterable[str] = (),
     top_attribute_summaries: int = 3,
 ) -> dict[str, Any]:
@@ -387,20 +409,31 @@ def evaluate_all(
     mean_attr_lift = float(np.mean([d["attribute_lift"] for d in per_pred])) if per_pred else 0.0
     best_slice_recall = float(max((d["error_recall"] for d in per_pred), default=0.0))
     cumulative_recall = cumulative_union_error_recall(predicted, errors)
+    cumulative_recall_curve = [
+        {"rank": rank + 1, "recall": recall}
+        for rank, recall in enumerate(cumulative_recall)
+    ]
     full_union_recall = union_error_recall(predicted, errors)
-    topk_recall = topk_union_error_recall(predicted, errors, recall_topk_slices)
+    recall_ks = normalize_recall_ks(recall_topk_slices)
+    recall_at_k = topk_union_error_recall_map(predicted, errors, recall_ks)
+    headline_k = 3 if 3 in recall_at_k else recall_ks[min(1, len(recall_ks) - 1)]
+    headline_recall = recall_at_k[headline_k]
 
     return {
         "overall_error_rate": overall_err,
         "n_predicted": len(predicted),
         "n_reference": len(reference),
         "reference_definition": "full attribute-defined subgroup",
-        "recall_topk_slices": int(recall_topk_slices),
+        "recall_k_values": recall_ks,
+        "headline_recall_k": int(headline_k),
+        "recall_topk_slices": int(headline_k),
         "precision": float(np.mean([d["precision"] for d in per_pred])) if per_pred else 0.0,
         "union_precision": union_precision(predicted, errors),
-        "topk_union_error_recall": topk_recall,
+        "recall_at_k": {str(k): float(v) for k, v in recall_at_k.items()},
+        "topk_union_error_recall": float(headline_recall),
         "full_union_error_recall": full_union_recall,
         "cumulative_union_error_recall_by_rank": cumulative_recall,
+        "cumulative_union_error_recall_curve": cumulative_recall_curve,
         "best_slice_error_recall": best_slice_recall,
         "mean_error_concentration": mean_ec,
         "discovery_rate_iou25": dr_25,
@@ -409,7 +442,7 @@ def evaluate_all(
         "per_predicted_partition": per_pred,
         "per_reference_partition": per_ref,
         # Backward-compatible aliases used by older docs/notebooks.
-        "union_error_recall": topk_recall,
+        "union_error_recall": full_union_recall,
         "best_error_recall": best_slice_recall,
         "mean_purity_lift": mean_attr_lift,
     }

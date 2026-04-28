@@ -12,6 +12,7 @@ import logging
 import sys
 from pathlib import Path
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
@@ -20,7 +21,7 @@ sys.path.insert(0, str(ROOT))
 
 from src.data import get_split  # noqa: E402
 from src.discovery.base import PredictedSlice  # noqa: E402
-from src.evaluation import build_reference_partitions, evaluate_all  # noqa: E402
+from src.evaluation import build_reference_partitions, evaluate_all, normalize_recall_ks  # noqa: E402
 from src.utils import dump_json, get_run_dir, load_config, setup_logging  # noqa: E402
 
 log = logging.getLogger("evaluate")
@@ -73,7 +74,7 @@ def main() -> None:
         predicted, ref_parts, predictions,
         all_attributes=all_attributes,
         n_total=n_total,
-        recall_topk_slices=int(cfg["evaluation"].get("recall_topk_slices", 3)),
+        recall_topk_slices=_recall_ks(cfg),
         exclude_attributes=_excluded_attributes(cfg),
         top_attribute_summaries=int(cfg["evaluation"].get("interpretability_top_attributes", 3)),
     )
@@ -86,13 +87,17 @@ def main() -> None:
     dump_json(metrics, out_json)
     log.info("Saved metrics -> %s", out_json)
 
+    curve_path = run_dir / f"cumulative_recall_{method}_{args.split}.png"
+    _plot_cumulative_recall(curve_path, method, metrics)
+    log.info("Saved cumulative recall plot -> %s", curve_path)
+
     out_md = run_dir / f"report_{method}_{args.split}.md"
-    out_md.write_text(_render_report(metrics), encoding="utf-8")
+    out_md.write_text(_render_report(metrics, curve_path.name), encoding="utf-8")
     log.info("Saved report  -> %s", out_md)
 
 
-def _render_report(m: dict) -> str:
-    recall_k = int(m["recall_topk_slices"])
+def _render_report(m: dict, curve_name: str) -> str:
+    recall_rows = _recall_rows(m)
     lines = [
         f"# Error Mode Discovery Report -- {m['method']} ({m['split']})",
         "",
@@ -107,13 +112,38 @@ def _render_report(m: dict) -> str:
         "|:---|---:|",
         f"| Mean precision | {m['precision']:.3f} |",
         f"| Union precision | {m['union_precision']:.3f} |",
-        f"| Recall@{recall_k} slices | {m['topk_union_error_recall']:.3f} |",
-        f"| Full union error recall (diagnostic) | {m['full_union_error_recall']:.3f} |",
+    ]
+    for label, value in recall_rows:
+        lines.append(f"| {label} | {value:.3f} |")
+    lines += [
+        f"| Full union error recall (`diagnostic only`) | {m['full_union_error_recall']:.3f} |",
         f"| Best slice error recall | {m['best_slice_error_recall']:.3f} |",
         f"| Mean Error Concentration | {m['mean_error_concentration']:.2f}x |",
         f"| Discovery Rate (IoU>=0.25) | {m['discovery_rate_iou25']:.3f} |",
         f"| Discovery Rate (IoU>=0.50) | {m['discovery_rate_iou50']:.3f} |",
         f"| Mean attribute lift | {m['mean_attribute_lift']:.3f} |",
+        "",
+        "## Metric interpretation",
+        "",
+        "| Metric | Measures | Tends to favor | Limitation |",
+        "|:---|:---|:---|:---|",
+        "| Mean precision | Are discovered slices mostly errors? | small, high-purity slices | can ignore coverage |",
+        "| Union precision | Is the reviewed pool error-dense overall? | concentrated review sets | can hide internal slice quality differences |",
+        "| Recall@K slices | How many errors are found if a human inspects only top-K slices? | early triage usefulness | depends on slice ranking and chosen K |",
+        "| Discovery rate | Do predicted slices overlap attribute-defined reference groups? | broad subgroup recovery | depends on oracle subgroup granularity and IoU threshold |",
+        "| Attribute lift | Are slices human-interpretable via attribute enrichment? | semantically coherent slices | high lift does not guarantee high error density |",
+        "| Full union error recall | What happens if every slice is merged? | methods that cover most samples | often saturates; use only as diagnostic |",
+        "",
+        "## Cumulative recall-by-rank",
+        "",
+        f"![Cumulative recall by rank]({curve_name})",
+        "",
+        "| top-N slices | cumulative recall |",
+        "|---:|---:|",
+    ]
+    for point in m.get("cumulative_union_error_recall_curve", []):
+        lines.append(f"| {point['rank']} | {point['recall']:.3f} |")
+    lines += [
         "",
         "## Predicted partitions (by algorithm score)",
         "| rank | size | score | prec | recall | err_conc | attr_lift | top attr | best ref | group IoU | error IoU |",
@@ -162,6 +192,41 @@ def _render_report(m: dict) -> str:
             f"{g['best_iou']:.3f} | {g['best_error_iou']:.3f} | {g['best_pred_rank']} |"
         )
     return "\n".join(lines) + "\n"
+
+
+def _plot_cumulative_recall(path: Path, method: str, metrics: dict) -> None:
+    ranks = [point["rank"] for point in metrics.get("cumulative_union_error_recall_curve", [])]
+    recalls = [point["recall"] for point in metrics.get("cumulative_union_error_recall_curve", [])]
+
+    plt.figure(figsize=(6, 4))
+    if ranks:
+        plt.plot(ranks, recalls, marker="o", linewidth=2, label=method)
+    plt.xlabel("Top-N slices reviewed")
+    plt.ylabel("Cumulative error recall")
+    plt.ylim(0.0, 1.05)
+    plt.xlim(left=1 if ranks else 0)
+    plt.grid(alpha=0.3)
+    plt.title(f"Cumulative recall by rank: {method}")
+    if ranks:
+        plt.legend(frameon=False)
+    plt.tight_layout()
+    plt.savefig(path, dpi=160, bbox_inches="tight")
+    plt.close()
+
+
+def _recall_rows(metrics: dict) -> list[tuple[str, float]]:
+    rows: list[tuple[str, float]] = []
+    recall_at_k = metrics.get("recall_at_k", {})
+    for k in metrics.get("recall_k_values", []):
+        rows.append((f"Recall@{k} slices", float(recall_at_k.get(str(k), 0.0))))
+    return rows
+
+
+def _recall_ks(cfg: dict) -> list[int]:
+    return normalize_recall_ks(
+        cfg["evaluation"].get("recall_k_values")
+        or cfg["evaluation"].get("recall_topk_slices", 3)
+    )
 
 
 def _excluded_attributes(cfg: dict) -> list[str]:

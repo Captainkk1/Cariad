@@ -74,6 +74,9 @@ python scripts/03_evaluate.py --config configs/colab.yaml --method loss_cluster
 
 # 4. Generate a submission-style markdown summary from the latest run
 python scripts/05_generate_assignment_md.py --config configs/colab.yaml
+
+# 5. (Recommended) Run a small robustness sweep for the benchmark conclusion
+python scripts/06_robustness_check.py --config configs/colab.yaml
 ```
 
 ## Discovery algorithms (complexity ladder)
@@ -91,10 +94,12 @@ python scripts/05_generate_assignment_md.py --config configs/colab.yaml
 |:---|:---|:---:|
 | **Mean Precision** | Average error fraction across predicted partitions | High |
 | **Union Precision** | Error fraction of the union of all predicted partitions | High |
-| **Recall@K slices** | Fraction of all errors captured by the top-K highest-scoring predicted partitions | High |
+| **Recall@1 / @3 / @5 slices** | Fraction of all errors captured by the top-K highest-scoring predicted partitions | High |
 | **Error Concentration** | Slice error rate / overall error rate | >> 1 |
 | **Discovery Rate** | Fraction of reference modes recovered (IoU >= threshold) | High |
 | **Attribute lift** | Strongest per-attribute enrichment above population baseline | High |
+
+`Full union error recall` is still exported, but it is treated as **diagnostic only** because it often saturates when many slices cover most samples.
 
 ## Smoke test
 

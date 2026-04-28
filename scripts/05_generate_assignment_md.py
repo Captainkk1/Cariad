@@ -6,6 +6,7 @@ Usage:
 
 Expected inputs:
     outputs/<run_name>/comparison_<split>.json
+    outputs/<run_name>/robustness_<split>.json   # optional
 
 Output:
     outputs/<run_name>/assignment_update_<split>.md
@@ -31,6 +32,7 @@ def main() -> None:
     cfg = _load_yaml(args.config)
     run_dir = Path(cfg["paths"]["output_root"]) / cfg["run_name"]
     comparison_path = run_dir / f"comparison_{args.split}.json"
+    robustness_path = run_dir / f"robustness_{args.split}.json"
     if not comparison_path.exists():
         raise FileNotFoundError(
             f"Missing {comparison_path}. Run scripts/04_compare.py first."
@@ -39,10 +41,11 @@ def main() -> None:
     comparison = _load_json(comparison_path)
     methods = comparison["methods"]
     details = comparison["details"]
+    robustness = _load_json(robustness_path) if robustness_path.exists() else None
 
     out_path = Path(args.out) if args.out else run_dir / f"assignment_update_{args.split}.md"
     out_path.write_text(
-        _render_markdown(cfg, args.split, methods, details, run_dir),
+        _render_markdown(cfg, args.split, methods, details, run_dir, robustness),
         encoding="utf-8",
     )
     print(f"Wrote {out_path}")
@@ -64,125 +67,108 @@ def _render_markdown(
     methods: list[dict[str, Any]],
     details: dict[str, dict[str, Any]],
     run_dir: Path,
+    robustness: dict[str, Any] | None,
 ) -> str:
     target = cfg["data"]["target_attribute"]
     overall_error = next(iter(details.values()))["overall_error_rate"] if details else 0.0
-    recall_k = int(
-        next(iter(details.values())).get(
-            "recall_topk_slices",
-            cfg.get("evaluation", {}).get("recall_topk_slices", 3),
-        )
-        if details else cfg.get("evaluation", {}).get("recall_topk_slices", 3)
-    )
-    recall_col = f"Recall@{recall_k}"
     df = pd.DataFrame(methods)
+    recall_cols = [col for col in df.columns if col.startswith("Recall@")]
+    winners = _metric_winners(df, recall_cols)
+    winning_methods = sorted({method for _metric, method in winners})
+    curve_path = run_dir / f"cumulative_recall_{split}.png"
 
     lines: list[str] = [
         f"# Assignment Update: {cfg['run_name']} ({split})",
         "",
-        "## 1. Assignment 核心理解",
+        "## 1. 核心任务理解",
         "",
-        "### 1.1 当前答案聚焦",
+        "- 这份作业的重点是 benchmark design，不是发明一个更强的 discovery algorithm。",
+        "- discovery 阶段不能使用 CelebA 细粒度属性；evaluation 阶段才允许用属性来定义 reference subgroups。",
+        "- benchmark 需要区分三类能力：找错样本、拆分 distinct modes、给出可解释的错误群体。",
         "",
-        "- 当前实现把作业的重点放在 benchmark design，而不是更强的 classifier 或新 discovery 算法。",
-        "- discovery 阶段只使用图像、目标标签和训练后分类器的输出/特征；CelebA 细粒度属性只在 evaluation 阶段使用。",
-        "- reference mode 定义为完整 attribute subgroup，不再把 group 先裁成 error-only subset。",
+        "## 2. 当前实验设置",
         "",
-        "### 1.2 当前交付内容",
-        "",
-        f"- 目标任务：CelebA / `{target}` binary classification。",
-        f"- 运行目录：`{run_dir.as_posix()}`。",
+        f"- 数据集：CelebA，目标任务：`{target}` 二分类。",
+        "- classifier：frozen pretrained ResNet-18 + linear head。",
+        "- discovery ladder：`random` -> `loss_only` -> `loss_cluster` -> `feature_gmm`。",
         f"- 当前 split：`{split}`，整体 error rate = **{overall_error:.4f}**。",
-        "- 已导出 comparison json/md、各方法 predicted slices 和详细 report。",
+        f"- 输出目录：`{run_dir.as_posix()}`。",
         "",
-        "## 2. 技术方案",
+        "## 3. Related Work 与本 benchmark 的改动",
         "",
-        "### 2.1 Classifier",
+        "- `GroupDRO` / `JTT`：默认 subgroup 已知，重点是训练时的鲁棒优化，不直接解决未知 error mode discovery。",
+        "- `GEORGE` / `Domino` / `Spotlight`：关注自动发现 failure slices，但不同论文的 evaluation 口径并不统一。",
+        "- 本 benchmark 的改动有三点：",
+        "  1. reference mode 用完整 attribute subgroup，而不是 error-only subset。",
+        "  2. 用 multi-metric bundle 同时评估 concentration、budgeted recall、subgroup overlap 和 interpretability。",
+        "  3. 把 `full union recall` 降为 diagnostic only，避免它因为覆盖全集而失效。",
         "",
-        "- 模型：frozen pretrained ResNet-18 + 2-class linear head。",
-        "- 目的：稳定地产生系统性错误，供 discovery benchmark 评估，而不是追求最优精度。",
+        "## 4. Metric interpretation",
         "",
-        "### 2.2 Discovery 算法",
+        "| Metric | 测什么 | 更偏好什么行为 | 局限性 |",
+        "|:---|:---|:---|:---|",
+        "| Mean Prec | 单个 slice 是否错误密度高 | 小而纯的 error pocket | 不保证覆盖率 |",
+        "| Union Prec | 合并后的 review pool 是否高错误密度 | 集中式 error review | 会掩盖 slice 内部差异 |",
+    ]
+    for col in recall_cols:
+        lines.append(
+            f"| {col} | 固定 review budget 下能覆盖多少错误 | 排名前几的 slice 很有用的方法 | 依赖 slice ranking 和 K 的选择 |"
+        )
+    lines += [
+        "| Best Slice Recall | 单个最强 slice 能覆盖多少错误 | 一个大 hard-example bucket | 不能证明发现了多个 mode |",
+        "| Err Conc | slice 的错误率相对总体放大了多少 | 尖锐的 failure pocket | 会偏好很小的纯 slice |",
+        "| DR @.25 / DR @.50 | 是否与 attribute-defined reference group 重叠 | 粗粒度 subgroup recovery | 依赖 oracle subgroup 的粒度和 IoU 阈值 |",
+        "| Attr Lift | slice 是否有人类可解释的属性富集 | 语义一致的 slice | 不保证错误密度高 |",
+        "| Full union recall | 把所有 slice 全并起来还能覆盖多少错误 | 覆盖大范围样本的方法 | **diagnostic only**，容易饱和 |",
         "",
-        "- `random`：sanity-check floor。",
-        "- `loss_only`：最简单 non-trivial baseline，输出一个大 error slice。",
-        "- `loss_cluster`：高 loss 样本 + feature clustering，用来测试 mode splitting 能力。",
-        "- `feature_gmm`：class-conditional GMM，作为更强但更复杂的 ceiling-style baseline。",
-        "",
-        "### 2.3 Evaluation 设计（最新版）",
-        "",
-        "- Reference partition：完整 attribute subgroup，记录 `group_size / n_errors / error_rate / error_lift`。",
-        f"- Headline metrics：mean precision、union precision、{recall_col}、mean error concentration、discovery rate、mean attribute lift。",
-        "- 诊断指标：best-slice recall，用来识别只输出一个大 partition 的方法。",
-        "- 可解释性：对每个 predicted slice 导出 top attributes，报告 partition share vs population share。",
-        "",
-        "## 3. Related Work（精简版）",
-        "",
-        "### 线索 1: Group robustness",
-        "",
-        "- GroupDRO / JTT 假设 subgroup 已知，关注训练时的鲁棒优化，不直接解决未知 error mode discovery。",
-        "",
-        "### 线索 2: Slice discovery",
-        "",
-        "- GEORGE / Domino / Spotlight 关注自动发现系统性失败子群体，但各自 evaluation 指标并不统一。",
-        "",
-        "### 线索 3: 为什么这个 benchmark 必要",
-        "",
-        "- 单看 hardest examples 会高估方法价值；benchmark 需要同时评估错误密度、覆盖度、mode recovery 和可解释性。",
-        "",
-        "## 4. 项目结构（当前可交付）",
-        "",
-        "- `scripts/01_train.py`：训练 classifier 并导出 per-sample predictions/features。",
-        "- `scripts/04_compare.py`：一次性比较多种 discovery 方法。",
-        "- `scripts/03_evaluate.py`：导出单方法详细 report 和 slice interpretation。",
-        "- `scripts/05_generate_assignment_md.py`：根据最新 run 自动生成本 markdown 总结。",
-        "- `docs/slide_outline.md`：slide 结构框架。",
-        "",
-        "## 5. 演讲结构（建议版）",
-        "",
-        "1. Problem setup: 什么是 error mode discovery，为什么 classifier accuracy 不够。",
-        "2. Dataset + classifier: 为什么选 CelebA / Blond_Hair。",
-        "3. Discovery ladder: random -> loss_only -> loss_cluster -> feature_gmm。",
-        "4. Benchmark design: reference subgroup 定义和 metric bundle。",
-        "5. Results table: 不同方法在各指标上的 trade-off。",
-        "6. Qualitative case studies: top predicted slices 的 attribute explanation。",
-        "7. Limitations: single dataset、single target、attribute-based oracle 的局限。",
-        "8. Conclusion: benchmark 的价值和当前最可信的结论。",
-        "",
-        "## 6. 最新 Results",
-        "",
-        "### 6.1 Comparison table",
+        "## 5. Main results",
         "",
         df.to_markdown(index=False, floatfmt=".3f"),
         "",
-        "### 6.2 Metric winners",
+    ]
+    if curve_path.exists():
+        lines += [
+            "### 5.1 Cumulative recall-by-rank",
+            "",
+            f"![Cumulative recall by rank]({curve_path.name})",
+            "",
+        ]
+
+    lines += [
+        "### 5.2 Metric winners",
         "",
     ]
-
-    winners = _metric_winners(df)
     for metric_name, method in winners:
-        value = df.loc[df["Method"] == method, metric_name].iloc[0]
+        value = float(df.loc[df["Method"] == method, metric_name].iloc[0])
         lines.append(f"- `{metric_name}` 最优：**{method}** ({value:.3f})")
 
     lines += [
         "",
-        "### 6.3 Method-wise interpretation",
+        "### 5.3 为什么必须 multi-metric evaluation",
+        "",
+        f"- 不同 metric 的 winner 不一致：当前共有 **{len(winning_methods)}** 个不同方法至少赢了一个核心指标：{', '.join(f'`{m}`' for m in winning_methods)}。",
+        "- 这说明 benchmark 不能只报一个总分，否则会把“找错样本”和“发现 error modes”混在一起。",
+        "- 当前结果更合理的解读是：不同方法在 concentration、budgeted recall、subgroup overlap、interpretability 上各有 trade-off。",
+        "",
+        "## 6. Method-wise reading",
         "",
     ]
 
-    ordered_methods = [row["Method"] for row in methods]
-    for method in ordered_methods:
+    for method in [row["Method"] for row in methods]:
         info = details[method]
-        lines.append(f"#### {method}")
+        lines.append(f"### {method}")
+        recall_text = ", ".join(
+            f"{col.lower()}={float(info.get('recall_at_k', {}).get(col.split('@', 1)[1], 0.0)):.3f}"
+            for col in recall_cols
+        )
         lines.append(
             "- "
-            f"mean precision={info['precision']:.3f}, "
-            f"union precision={info['union_precision']:.3f}, "
-            f"{recall_col.lower()}={info['topk_union_error_recall']:.3f}, "
-            f"full union recall={info['full_union_error_recall']:.3f}, "
+            f"mean precision={info['precision']:.3f}, union precision={info['union_precision']:.3f}, "
+            f"{recall_text}, best-slice recall={info['best_slice_error_recall']:.3f}, "
             f"error concentration={info['mean_error_concentration']:.2f}x, "
-            f"DR@0.25={info['discovery_rate_iou25']:.3f}, "
-            f"attribute lift={info['mean_attribute_lift']:.3f}."
+            f"DR@0.25={info['discovery_rate_iou25']:.3f}, DR@0.50={info['discovery_rate_iou50']:.3f}, "
+            f"attribute lift={info['mean_attribute_lift']:.3f}, "
+            f"full union recall (diagnostic only)={info['full_union_error_recall']:.3f}."
         )
         top_slices = info.get("per_predicted_partition", [])[:3]
         if not top_slices:
@@ -191,14 +177,14 @@ def _render_markdown(
             continue
         for sl in top_slices:
             attrs = sl.get("top_attributes", [])
-            if attrs:
-                attr_text = "; ".join(
+            attr_text = (
+                "; ".join(
                     f"{a['attribute']}={a['value']} "
                     f"(share={a['partition_share']:.2f}, pop={a['population_share']:.2f}, lift={a['lift']:.2f})"
                     for a in attrs[:2]
                 )
-            else:
-                attr_text = "no attribute summary"
+                if attrs else "no attribute summary"
+            )
             lines.append(
                 "- "
                 f"slice {sl['rank']}: size={sl['size']}, prec={sl['precision']:.3f}, "
@@ -208,37 +194,30 @@ def _render_markdown(
             )
         lines.append("")
 
+    lines += _render_robustness_section(robustness, recall_cols)
     lines += [
-        "### 6.4 当前结论",
+        "## 8. 当前最稳的结论",
         "",
-        f"- 如果 `loss_only` 的 {recall_col} 明显最高，说明 loss 本身就是强 error signal，但这不等于发现了多个 distinct modes。",
-        "- 如果 `loss_cluster` 或 `feature_gmm` 在 discovery rate / attribute lift 更强，说明 partition refinement 带来了更好的 mode separation 或可解释性。",
-        "- 如果复杂方法没有优于 `loss_only`，结论应该写成 benchmark 揭示了 trade-off，而不是强行宣称复杂方法更好。",
+        "- benchmark 现在已经能区分 error concentration、budgeted recall、reference overlap 和 interpretability 四种不同能力。",
+        "- `Recall@K` 比旧的 full-union recall 更适合真实 triage 场景，也更有区分度。",
+        "- 如果复杂方法没有在所有指标上都赢，不应该把结论写成“复杂方法没用”；更合理的结论是 benchmark 揭示了不同 discovery behavior 的 trade-off。",
         "",
-        "## 7. 面试 Q&A 准备",
+        "## 9. 下一步",
         "",
-        "- 为什么 reference 要改成完整 subgroup，而不是 error-only subset？",
-        f"- 为什么 {recall_col} 比 full-union recall 更适合多 partition 方法？",
-        "- 为什么 attribute lift 要排除 target attribute？",
-        "- 当前结果是在验证 error detector，还是在验证真正的 mode discovery？",
-        "- 如果复杂方法没有赢，你如何解释 benchmark 的价值？",
-        "",
-        "## 8. 下一步执行顺序",
-        "",
-        "1. 用最终配置重跑 `01_train -> 04_compare -> 03_evaluate`。",
-        "2. 运行 `05_generate_assignment_md.py` 导出最新总结。",
-        "3. 从 detailed report 和可视化里挑 2-3 个最强 error slices，补到 slides。",
-        "4. 再根据 `docs/slide_outline.md` 做最终 presentation。",
+        "1. 跑 `scripts/04_compare.py` 生成主结果。",
+        "2. 跑 `scripts/06_robustness_check.py` 补最小鲁棒性实验。",
+        "3. 跑 `scripts/05_generate_assignment_md.py` 导出最新版总结。",
+        "4. 基于 `comparison_<split>.md`、`robustness_<split>.md` 和 `docs/slide_outline.md` 做最后 slides。",
         "",
     ]
     return "\n".join(lines)
 
 
-def _metric_winners(df: pd.DataFrame) -> list[tuple[str, str]]:
+def _metric_winners(df: pd.DataFrame, recall_cols: list[str]) -> list[tuple[str, str]]:
     preferred_metrics = [
         "Mean Prec",
         "Union Prec",
-        recall_col,
+        *recall_cols,
         "Best Slice Recall",
         "Err Conc",
         "DR @.25",
@@ -250,6 +229,51 @@ def _metric_winners(df: pd.DataFrame) -> list[tuple[str, str]]:
         best_idx = df[metric].astype(float).idxmax()
         winners.append((metric, str(df.loc[best_idx, "Method"])))
     return winners
+
+
+def _render_robustness_section(
+    robustness: dict[str, Any] | None,
+    recall_cols: list[str],
+) -> list[str]:
+    if not robustness:
+        return [
+            "## 7. Robustness check",
+            "",
+            "- 还没有生成 `robustness_<split>.json`；运行 `scripts/06_robustness_check.py` 后这里会自动补齐。",
+            "",
+        ]
+
+    rows = robustness.get("rows", [])
+    if not rows:
+        return [
+            "## 7. Robustness check",
+            "",
+            "- robustness 文件存在，但没有可展示的结果。",
+            "",
+        ]
+
+    df = pd.DataFrame(rows)
+    keep_cols = ["Setting Group", "Method", "Overrides", *recall_cols, "Mean Prec", "Err Conc", "DR @.25", "Attr Lift"]
+    keep_cols = [col for col in keep_cols if col in df.columns]
+
+    lines = [
+        "## 7. Robustness check",
+        "",
+        "- 目的不是调优算法，而是验证 benchmark 结论不是某个单一超参偶然造成的。",
+        "- 采用 one-factor-at-a-time sweep：loss budget、num_slices、GMM components。",
+        "",
+        df[keep_cols].to_markdown(index=False, floatfmt=".3f"),
+        "",
+    ]
+
+    summary = robustness.get("summary", {})
+    if summary:
+        lines.append("### 7.1 Summary")
+        lines.append("")
+        for item in summary.get("bullets", []):
+            lines.append(f"- {item}")
+        lines.append("")
+    return lines
 
 
 if __name__ == "__main__":

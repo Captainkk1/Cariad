@@ -19,6 +19,7 @@ import logging
 import sys
 from pathlib import Path
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
@@ -27,7 +28,7 @@ sys.path.insert(0, str(ROOT))
 
 from src.data import get_split  # noqa: E402
 from src.discovery import ALL_METHODS, CORE_METHODS, build  # noqa: E402
-from src.evaluation import build_reference_partitions, evaluate_all  # noqa: E402
+from src.evaluation import build_reference_partitions, evaluate_all, normalize_recall_ks  # noqa: E402
 from src.inference import load_features  # noqa: E402
 from src.utils import dump_json, get_run_dir, load_config, setup_logging  # noqa: E402
 
@@ -52,7 +53,8 @@ def main() -> None:
 
     setup_logging()
     cfg = load_config(args.config, args.override)
-    recall_col = _recall_col_name(cfg)
+    recall_ks = _recall_ks(cfg)
+    recall_cols = [f"Recall@{k}" for k in recall_ks]
 
     if args.methods:
         methods = args.methods
@@ -87,7 +89,7 @@ def main() -> None:
             slices, ref_parts, meta,
             all_attributes=all_attributes,
             n_total=n_total,
-            recall_topk_slices=int(cfg["evaluation"].get("recall_topk_slices", 3)),
+            recall_topk_slices=recall_ks,
             exclude_attributes=_excluded_attributes(cfg),
             top_attribute_summaries=int(cfg["evaluation"].get("interpretability_top_attributes", 3)),
         )
@@ -97,7 +99,6 @@ def main() -> None:
                 "Method": method,
                 "Mean Prec": metrics["precision"],
                 "Union Prec": metrics["union_precision"],
-                recall_col: metrics["topk_union_error_recall"],
                 "Best Slice Recall": metrics["best_slice_error_recall"],
                 "Err Conc": metrics["mean_error_concentration"],
                 "DR @.25": metrics["discovery_rate_iou25"],
@@ -106,12 +107,21 @@ def main() -> None:
                 "# Parts": metrics["n_predicted"],
             }
         )
+        for recall_col in recall_cols:
+            k = recall_col.split("@", 1)[1]
+            rows[-1][recall_col] = metrics.get("recall_at_k", {}).get(k, 0.0)
 
     df = pd.DataFrame(rows)
+    ordered_cols = ["Method", "Mean Prec", "Union Prec", *recall_cols, "Best Slice Recall", "Err Conc", "DR @.25", "DR @.50", "Attr Lift", "# Parts"]
+    df = df[ordered_cols]
     print("\n" + df.to_markdown(index=False, floatfmt=".3f"))
 
+    curve_path = run_dir / f"cumulative_recall_{args.split}.png"
+    _plot_cumulative_recall(curve_path, all_results)
+    log.info("Saved cumulative recall plot -> %s", curve_path)
+
     out_md = run_dir / f"comparison_{args.split}.md"
-    report = _build_markdown(df, cfg, ref_parts)
+    report = _build_markdown(df, cfg, ref_parts, curve_path.name)
     out_md.write_text(report, encoding="utf-8")
     log.info("Saved comparison table -> %s", out_md)
 
@@ -120,7 +130,7 @@ def main() -> None:
     log.info("Saved raw results -> %s", out_json)
 
 
-def _build_markdown(df: pd.DataFrame, cfg: dict, ref_parts) -> str:
+def _build_markdown(df: pd.DataFrame, cfg: dict, ref_parts, curve_name: str) -> str:
     lines = [
         "# Algorithm Comparison",
         "",
@@ -128,7 +138,28 @@ def _build_markdown(df: pd.DataFrame, cfg: dict, ref_parts) -> str:
         f"Reference partitions: **{len(ref_parts)}** | "
         "Reference definition: **full attribute-defined subgroup**",
         "",
+        "## Main table",
+        "",
         df.to_markdown(index=False, floatfmt=".3f"),
+        "",
+        "## Metric interpretation",
+        "",
+        "| Metric | Measures | Tends to favor | Limitation |",
+        "|:---|:---|:---|:---|",
+        "| Mean Prec | Are individual slices error-dense? | small high-purity slices | weak on coverage |",
+        "| Union Prec | Is the combined review pool error-dense? | concentrated review pools | can hide per-slice heterogeneity |",
+        "| Recall@K | How many errors are found under a fixed review budget? | early-triage utility | depends on ranking and K choice |",
+        "| Best Slice Recall | How much can the single strongest slice cover? | one big bucket of hard examples | not sufficient for mode discovery |",
+        "| Err Conc | How much more error-dense is a slice than the population? | sharp failure pockets | can over-reward tiny slices |",
+        "| DR @.25 / @.50 | Do predicted slices recover attribute-defined reference groups? | subgroup overlap | depends on oracle subgroup granularity |",
+        "| Attr Lift | Are slices semantically coherent? | interpretable slices | does not prove high error density |",
+        "| Full union recall | What if every slice is merged? | broad sample coverage | **diagnostic only**; often saturates |",
+        "",
+        "## Cumulative recall-by-rank",
+        "",
+        f"![Cumulative recall by rank]({curve_name})",
+        "",
+        "Full-union recall is intentionally excluded from the main table because it is treated as `diagnostic only`.",
         "",
         "---",
         "*Generated by `scripts/04_compare.py`*",
@@ -143,9 +174,30 @@ def _excluded_attributes(cfg: dict) -> list[str]:
     return excluded
 
 
-def _recall_col_name(cfg: dict) -> str:
-    k = int(cfg["evaluation"].get("recall_topk_slices", 3))
-    return f"Recall@{k}"
+def _recall_ks(cfg: dict) -> list[int]:
+    return normalize_recall_ks(
+        cfg["evaluation"].get("recall_k_values")
+        or cfg["evaluation"].get("recall_topk_slices", 3)
+    )
+
+
+def _plot_cumulative_recall(path: Path, all_results: dict[str, dict]) -> None:
+    plt.figure(figsize=(7, 4.5))
+    for method, metrics in all_results.items():
+        ranks = [point["rank"] for point in metrics.get("cumulative_union_error_recall_curve", [])]
+        recalls = [point["recall"] for point in metrics.get("cumulative_union_error_recall_curve", [])]
+        if not ranks:
+            continue
+        plt.plot(ranks, recalls, marker="o", linewidth=2, label=method)
+    plt.xlabel("Top-N slices reviewed")
+    plt.ylabel("Cumulative error recall")
+    plt.ylim(0.0, 1.05)
+    plt.grid(alpha=0.3)
+    plt.title("Cumulative recall by rank")
+    plt.legend(frameon=False)
+    plt.tight_layout()
+    plt.savefig(path, dpi=160, bbox_inches="tight")
+    plt.close()
 
 
 if __name__ == "__main__":

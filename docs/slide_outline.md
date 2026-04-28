@@ -44,12 +44,12 @@
 
 - Mean precision
 - Union precision
-- Recall@K slices
+- Recall@1 / Recall@3 / Recall@5 slices
 - Mean error concentration
 - Discovery rate at IoU 0.25 / 0.50
 - Mean attribute lift
 - Diagnostic only:
-  best-slice recall
+  best-slice recall and full-union recall
 
 ## Slide 7. Main quantitative results
 
@@ -75,13 +75,20 @@
 - Discovery quality depends on the trained classifier's failure profile
 - Complex methods may not win on every metric
 
-## Slide 10. Conclusion
+## Slide 10. Robustness
+
+- Small one-factor-at-a-time sweep:
+  top loss budget, num_slices, GMM components
+- Goal:
+  show benchmark conclusions are stable under nearby reasonable settings
+
+## Slide 11. Conclusion
 
 - Benchmark is the main contribution
 - Multi-metric evaluation is necessary
 - The benchmark exposes the difference between finding hard examples and finding error modes
 
-## Slide 11. Backup / Q&A
+## Slide 12. Backup / Q&A
 
 - Why full-group reference instead of error-only reference?
 - Why Recall@K slices instead of full-union recall?

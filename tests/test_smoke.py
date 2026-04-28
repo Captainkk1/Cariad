@@ -24,10 +24,12 @@ from src.evaluation import (
     error_concentration,
     error_recall,
     evaluate_all,
+    normalize_recall_ks,
     precision,
     purity_lift,
     slice_iou,
     topk_union_error_recall,
+    topk_union_error_recall_map,
     union_error_recall,
     union_precision,
 )
@@ -162,6 +164,17 @@ class TestMetrics:
         ]
         assert cumulative_union_error_recall(pred, errors) == [0.5, 1.0]
 
+    def test_normalize_recall_ks(self):
+        assert normalize_recall_ks([5, 3, 1, 3]) == [1, 3, 5]
+
+    def test_topk_union_error_recall_map(self):
+        errors = np.array([True, True, False, False])
+        pred = [
+            PredictedSlice(sample_indices=np.array([0]), score=1.0),
+            PredictedSlice(sample_indices=np.array([1, 2]), score=0.5),
+        ]
+        assert topk_union_error_recall_map(pred, errors, [1, 2]) == {1: 0.5, 2: 1.0}
+
     def test_union_precision(self):
         errors = np.array([True, True, False, False])
         pred = [
@@ -240,7 +253,7 @@ class TestEvaluateAll:
             slices, ref, meta,
             all_attributes=synthetic_attributes,
             n_total=N_SAMPLES,
-            recall_topk_slices=2,
+            recall_topk_slices=[1, 2, 5],
         )
         for key in (
             "precision", "union_precision", "topk_union_error_recall",
@@ -251,4 +264,6 @@ class TestEvaluateAll:
             assert key in result, f"Missing key: {key}"
             assert isinstance(result[key], float)
         assert result["recall_topk_slices"] == 2
+        assert result["recall_k_values"] == [1, 2, 5]
+        assert set(result["recall_at_k"].keys()) == {"1", "2", "5"}
         assert isinstance(result["cumulative_union_error_recall_by_rank"], list)

@@ -10,7 +10,9 @@ from src.evaluation import (
     cumulative_union_error_recall,
     discovery_rate,
     evaluate_all,
+    normalize_recall_ks,
     topk_union_error_recall,
+    topk_union_error_recall_map,
     union_error_recall,
 )
 
@@ -56,6 +58,20 @@ def test_cumulative_union_error_recall_tracks_growth():
         PredictedSlice(sample_indices=np.array([1, 4]), score=0.8),
     ]
     assert cumulative_union_error_recall(predicted, errors) == [1 / 3, 1.0]
+
+
+def test_normalize_recall_ks_sorts_and_deduplicates():
+    assert normalize_recall_ks([5, 1, 3, 3]) == [1, 3, 5]
+    assert normalize_recall_ks(3) == [3]
+
+
+def test_topk_union_error_recall_map_returns_all_requested_budgets():
+    errors = np.array([True, True, False, False, True])
+    predicted = [
+        PredictedSlice(sample_indices=np.array([0, 2]), score=1.0),
+        PredictedSlice(sample_indices=np.array([1, 4]), score=0.8),
+    ]
+    assert topk_union_error_recall_map(predicted, errors, [1, 2]) == {1: 1 / 3, 2: 1.0}
 
 
 def test_discovery_rate_matches_full_group_overlap():
@@ -113,13 +129,14 @@ def test_evaluate_all_excludes_target_attribute_from_interpretation():
         meta,
         all_attributes=attrs,
         n_total=len(meta),
-        recall_topk_slices=1,
+        recall_topk_slices=[1, 3, 5],
         exclude_attributes=["target"],
         top_attribute_summaries=2,
     )
 
     top = result["per_predicted_partition"][0]["top_attributes"][0]
     assert top["attribute"] == "explain_attr"
+    assert result["recall_at_k"] == {"1": 1.0, "3": 1.0, "5": 1.0}
     assert result["topk_union_error_recall"] == 1.0
     assert result["full_union_error_recall"] == 1.0
-    assert result["recall_topk_slices"] == 1
+    assert result["recall_topk_slices"] == 3
