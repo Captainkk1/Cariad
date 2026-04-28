@@ -1,8 +1,11 @@
-"""Run all 4 discovery algorithms and produce a unified comparison table.
+"""Run discovery algorithms and produce a unified comparison table.
 
 Usage (assumes step 01_train.py has already run):
     python scripts/04_compare.py --config configs/colab.yaml
-    python scripts/04_compare.py --config configs/colab.yaml --methods random loss_only loss_cluster
+        # default: all four methods (random, loss_only, loss_cluster, feature_gmm)
+    python scripts/04_compare.py --config configs/colab.yaml --core-only
+        # skip feature_gmm for a faster run (three methods only)
+    python scripts/04_compare.py --config configs/colab.yaml --methods random loss_only
 
 Outputs:
     outputs/<run>/comparison_<split>.md   — markdown table for the presentation
@@ -37,16 +40,25 @@ def main() -> None:
     parser.add_argument("--override", nargs="*", default=[])
     parser.add_argument(
         "--methods", nargs="*", default=None,
-        help="algorithms to compare (default: core 3, add feature_gmm with --all)",
+        help="explicit list of algorithms (overrides default)",
     )
-    parser.add_argument("--all", action="store_true", help="include feature_gmm")
+    parser.add_argument(
+        "--core-only",
+        action="store_true",
+        help="compare only random, loss_only, loss_cluster (skip feature_gmm; faster)",
+    )
     parser.add_argument("--split", type=str, default="val")
     args = parser.parse_args()
 
     setup_logging()
     cfg = load_config(args.config, args.override)
 
-    methods = args.methods or (ALL_METHODS if args.all else CORE_METHODS)
+    if args.methods:
+        methods = args.methods
+    elif args.core_only:
+        methods = CORE_METHODS
+    else:
+        methods = ALL_METHODS
 
     run_dir = get_run_dir(cfg)
     pred_path = run_dir / f"predictions_{args.split}.parquet"

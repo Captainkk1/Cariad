@@ -1,0 +1,48 @@
+# ---------------------------------------------------------------------------
+# Config for the benchmark (optimised for remote server with GPU)
+# Adapted from colab.yaml — paths point to the local filesystem.
+# ---------------------------------------------------------------------------
+
+run_name: blond_hair_benchmark
+
+data:
+  root: ./celeba_raw
+  target_attribute: Blond_Hair
+  image_size: 224
+  num_workers: 4
+  batch_size: 128
+  train_subset_size: 30000
+
+model:
+  pretrained: true
+  freeze_backbone: true
+
+train:
+  epochs: 3
+  lr: 1.0e-3
+  weight_decay: 1.0e-4
+  momentum: 0.9
+  optimizer: adam
+  device: cuda
+  log_interval: 50
+  seed: 42
+
+discovery:
+  method: loss_cluster
+  num_slices: 10
+  loss_only:
+    top_fraction: 0.10
+  loss_cluster:
+    top_loss_fraction: 0.10
+    feature_dim_reduce: 32
+  feature_gmm:
+    n_components_per_class: 5
+    feature_dim_reduce: 32
+
+evaluation:
+  topk_reference_partitions: 10
+  min_partition_size: 50
+  spurious_attribute: Male
+
+paths:
+  output_root: ./outputs

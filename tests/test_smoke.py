@@ -163,13 +163,28 @@ class TestEvaluateAll:
         algo = build("loss_cluster", cfg)
         slices = algo(meta, feats)
 
-        ref = [
-            ReferencePartition(
-                attribute="attr_0", value=1,
-                sample_indices=np.where(synthetic_attributes["attr_0"].to_numpy() == 1)[0],
-                error_rate=0.3, group_size=100, size=30,
-            )
-        ]
+        # Match production semantics: reference = error subset of an attribute subgroup
+        err = meta["is_error"].to_numpy()
+        ref_pair = None
+        for col in synthetic_attributes.columns:
+            for v in (0, 1):
+                gmask = synthetic_attributes[col].to_numpy() == v
+                gidx = np.where(gmask)[0]
+                eidx = gidx[err[gidx]]
+                if len(eidx) >= 5:
+                    ref_pair = ReferencePartition(
+                        attribute=col,
+                        value=int(v),
+                        sample_indices=eidx,
+                        error_rate=float(err[gmask].mean()),
+                        group_size=int(gmask.sum()),
+                        size=int(len(eidx)),
+                    )
+                    break
+            if ref_pair is not None:
+                break
+        assert ref_pair is not None
+        ref = [ref_pair]
 
         result = evaluate_all(
             slices, ref, meta,

@@ -10,6 +10,11 @@ correlations (blond &harr; female), so it fails on certain subgroups.  Four
 discovery algorithms of increasing complexity try to find those subgroups.  We
 measure quality with 5 complementary metrics and compare via a unified table.
 
+Discovery uses only **training labels** plus **outputs of the trained classifier**
+(loss, probabilities, and penultimate-layer embeddings).  The latter are
+deterministic functions of `(image, classifier)` and satisfy the assignment’s
+input intent; fine-grained CelebA attributes are **not** fed into discovery.
+
 ## Project structure
 
 ```
@@ -85,7 +90,7 @@ python scripts/03_evaluate.py --config configs/colab.yaml --method loss_cluster
 | **Error Recall** | Fraction of all errors captured | High |
 | **Error Concentration** | Slice error rate / overall error rate | >> 1 |
 | **Discovery Rate** | Fraction of reference modes recovered (IoU >= threshold) | High |
-| **Purity** | Attribute homogeneity of predicted partitions | High |
+| **Purity lift** | Best per-attribute purity of a partition minus population baseline (interpretability) | High |
 
 ## Smoke test
 
@@ -94,6 +99,23 @@ pytest tests/test_smoke.py -v
 ```
 
 Runs the full pipeline on synthetic data in < 10 seconds, no CelebA needed.
+
+## Freeing file-count quota (NFS inode limit)
+
+If ``git`` or other tools report ``Disk quota exceeded`` because of a **file count** cap, you can remove **train** images that your config’s ``train_subset_size`` never uses. **Val and test images stay.** The selection matches ``build_dataloaders`` (RNG seed 0). From the repo root, with ``configs/server.yaml`` pointing at your ``celeba_raw``:
+
+```bash
+# Inspect (no deletions)
+python -m src.data --prune-unused-train --dry-run
+
+# Apply (deletes only excluded train-split files)
+python -m src.data --prune-unused-train --yes
+
+# Re-check loaders load one batch each
+python -m src.data --prune-unused-train --verify-only
+```
+
+Changing ``train_subset_size`` or adding ``val_subset_size`` / ``test_subset_size`` changes which files are required; **re-run only after updating the YAML** so the keep-set matches. If you prune, then change subset sizes, restore images from a backup or re-unpack CelebA.
 
 ## References
 
