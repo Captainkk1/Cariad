@@ -22,7 +22,9 @@ venv/
 .coverage
 htmlcov/
 
-outputs/
+outputs/**
+outputs/**/
+outputs/**/*.md
 results/
 tmp/
 
