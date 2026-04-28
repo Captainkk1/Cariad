@@ -23,8 +23,8 @@ venv/
 htmlcov/
 
 outputs/**
-outputs/**/
-outputs/**/*.md
+!outputs/**/
+!outputs/**/*.md
 results/
 tmp/
 
