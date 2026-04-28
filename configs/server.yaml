@@ -43,6 +43,7 @@ evaluation:
   topk_reference_partitions: 10
   min_partition_size: 50
   min_error_count: 5
+  recall_topk_slices: 3
   interpretability_top_attributes: 3
   exclude_target_from_attribute_lift: true
   spurious_attribute: Male

@@ -52,6 +52,7 @@ def main() -> None:
 
     setup_logging()
     cfg = load_config(args.config, args.override)
+    recall_col = _recall_col_name(cfg)
 
     if args.methods:
         methods = args.methods
@@ -86,6 +87,7 @@ def main() -> None:
             slices, ref_parts, meta,
             all_attributes=all_attributes,
             n_total=n_total,
+            recall_topk_slices=int(cfg["evaluation"].get("recall_topk_slices", 3)),
             exclude_attributes=_excluded_attributes(cfg),
             top_attribute_summaries=int(cfg["evaluation"].get("interpretability_top_attributes", 3)),
         )
@@ -95,7 +97,7 @@ def main() -> None:
                 "Method": method,
                 "Mean Prec": metrics["precision"],
                 "Union Prec": metrics["union_precision"],
-                "Union Recall": metrics["union_error_recall"],
+                recall_col: metrics["topk_union_error_recall"],
                 "Best Slice Recall": metrics["best_slice_error_recall"],
                 "Err Conc": metrics["mean_error_concentration"],
                 "DR @.25": metrics["discovery_rate_iou25"],
@@ -139,6 +141,11 @@ def _excluded_attributes(cfg: dict) -> list[str]:
     if cfg["evaluation"].get("exclude_target_from_attribute_lift", True):
         excluded.append(cfg["data"]["target_attribute"])
     return excluded
+
+
+def _recall_col_name(cfg: dict) -> str:
+    k = int(cfg["evaluation"].get("recall_topk_slices", 3))
+    return f"Recall@{k}"
 
 
 if __name__ == "__main__":

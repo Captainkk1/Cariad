@@ -91,7 +91,7 @@ python scripts/05_generate_assignment_md.py --config configs/colab.yaml
 |:---|:---|:---:|
 | **Mean Precision** | Average error fraction across predicted partitions | High |
 | **Union Precision** | Error fraction of the union of all predicted partitions | High |
-| **Union Error Recall** | Fraction of all errors captured by the union of predicted partitions | High |
+| **Recall@K slices** | Fraction of all errors captured by the top-K highest-scoring predicted partitions | High |
 | **Error Concentration** | Slice error rate / overall error rate | >> 1 |
 | **Discovery Rate** | Fraction of reference modes recovered (IoU >= threshold) | High |
 | **Attribute lift** | Strongest per-attribute enrichment above population baseline | High |

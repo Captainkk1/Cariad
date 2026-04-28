@@ -67,6 +67,14 @@ def _render_markdown(
 ) -> str:
     target = cfg["data"]["target_attribute"]
     overall_error = next(iter(details.values()))["overall_error_rate"] if details else 0.0
+    recall_k = int(
+        next(iter(details.values())).get(
+            "recall_topk_slices",
+            cfg.get("evaluation", {}).get("recall_topk_slices", 3),
+        )
+        if details else cfg.get("evaluation", {}).get("recall_topk_slices", 3)
+    )
+    recall_col = f"Recall@{recall_k}"
     df = pd.DataFrame(methods)
 
     lines: list[str] = [
@@ -104,7 +112,7 @@ def _render_markdown(
         "### 2.3 Evaluation 设计（最新版）",
         "",
         "- Reference partition：完整 attribute subgroup，记录 `group_size / n_errors / error_rate / error_lift`。",
-        "- Headline metrics：mean precision、union precision、union error recall、mean error concentration、discovery rate、mean attribute lift。",
+        f"- Headline metrics：mean precision、union precision、{recall_col}、mean error concentration、discovery rate、mean attribute lift。",
         "- 诊断指标：best-slice recall，用来识别只输出一个大 partition 的方法。",
         "- 可解释性：对每个 predicted slice 导出 top attributes，报告 partition share vs population share。",
         "",
@@ -170,7 +178,8 @@ def _render_markdown(
             "- "
             f"mean precision={info['precision']:.3f}, "
             f"union precision={info['union_precision']:.3f}, "
-            f"union recall={info['union_error_recall']:.3f}, "
+            f"{recall_col.lower()}={info['topk_union_error_recall']:.3f}, "
+            f"full union recall={info['full_union_error_recall']:.3f}, "
             f"error concentration={info['mean_error_concentration']:.2f}x, "
             f"DR@0.25={info['discovery_rate_iou25']:.3f}, "
             f"attribute lift={info['mean_attribute_lift']:.3f}."
@@ -202,14 +211,14 @@ def _render_markdown(
     lines += [
         "### 6.4 当前结论",
         "",
-        "- 如果 `loss_only` 的 union recall 明显最高，说明 loss 本身就是强 error signal，但这不等于发现了多个 distinct modes。",
+        f"- 如果 `loss_only` 的 {recall_col} 明显最高，说明 loss 本身就是强 error signal，但这不等于发现了多个 distinct modes。",
         "- 如果 `loss_cluster` 或 `feature_gmm` 在 discovery rate / attribute lift 更强，说明 partition refinement 带来了更好的 mode separation 或可解释性。",
         "- 如果复杂方法没有优于 `loss_only`，结论应该写成 benchmark 揭示了 trade-off，而不是强行宣称复杂方法更好。",
         "",
         "## 7. 面试 Q&A 准备",
         "",
         "- 为什么 reference 要改成完整 subgroup，而不是 error-only subset？",
-        "- 为什么 union recall 比 best-slice recall 更适合多 partition 方法？",
+        f"- 为什么 {recall_col} 比 full-union recall 更适合多 partition 方法？",
         "- 为什么 attribute lift 要排除 target attribute？",
         "- 当前结果是在验证 error detector，还是在验证真正的 mode discovery？",
         "- 如果复杂方法没有赢，你如何解释 benchmark 的价值？",
@@ -229,7 +238,7 @@ def _metric_winners(df: pd.DataFrame) -> list[tuple[str, str]]:
     preferred_metrics = [
         "Mean Prec",
         "Union Prec",
-        "Union Recall",
+        recall_col,
         "Best Slice Recall",
         "Err Conc",
         "DR @.25",

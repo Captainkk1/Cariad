@@ -9,8 +9,8 @@ Terminology
 Headline metrics
 ----------------
 * **Precision**: mean fraction of each predicted partition that are errors
-* **Union Error Recall**: fraction of all errors covered by the union of
-  predicted partitions
+* **Recall@K slices**: fraction of all errors covered by the union of the top
+  *K* highest-scoring predicted partitions
 * **Error Concentration**: mean ``error_rate(partition) / error_rate(overall)``
 * **Discovery Rate**: fraction of reference modes recovered at IoU threshold
 * **Attribute Lift**: strongest attribute enrichment above the population
@@ -18,6 +18,7 @@ Headline metrics
 Secondary diagnostics
 ---------------------
 * **Union Precision**: precision of the union of predicted partitions
+* **Full Union Error Recall**: recall if every predicted partition is merged
 * **Best Slice Error Recall**: best single-slice recall, useful to diagnose
   methods that return one large partition
 """
@@ -152,6 +153,34 @@ def union_error_recall(predicted: Sequence[PredictedSlice], errors: np.ndarray) 
     return error_recall(_union_indices(predicted), errors)
 
 
+def topk_union_error_recall(
+    predicted: Sequence[PredictedSlice],
+    errors: np.ndarray,
+    topk_slices: int,
+) -> float:
+    """Recall of the union of the top-K highest-scoring predicted partitions."""
+    return error_recall(_union_indices(predicted[: max(int(topk_slices), 0)]), errors)
+
+
+def cumulative_union_error_recall(
+    predicted: Sequence[PredictedSlice],
+    errors: np.ndarray,
+) -> list[float]:
+    """Cumulative union recall after adding slices in descending score order."""
+    if not predicted:
+        return []
+    cumulative: list[float] = []
+    seen: set[int] = set()
+    total_errors = int(errors.sum())
+    if total_errors == 0:
+        return [0.0 for _ in predicted]
+    for p in predicted:
+        seen.update(int(i) for i in p.sample_indices)
+        idx = np.fromiter(seen, dtype=int) if seen else np.empty(0, dtype=int)
+        cumulative.append(float(errors[idx].sum()) / total_errors if idx.size else 0.0)
+    return cumulative
+
+
 def _union_indices(predicted: Sequence[PredictedSlice]) -> np.ndarray:
     if not predicted:
         return np.empty(0, dtype=int)
@@ -277,6 +306,7 @@ def evaluate_all(
     predictions: pd.DataFrame,
     all_attributes: pd.DataFrame,
     n_total: int,
+    recall_topk_slices: int = 3,
     exclude_attributes: Iterable[str] = (),
     top_attribute_summaries: int = 3,
 ) -> dict[str, Any]:
@@ -356,15 +386,21 @@ def evaluate_all(
     mean_ec = float(np.mean([d["error_concentration"] for d in per_pred])) if per_pred else 0.0
     mean_attr_lift = float(np.mean([d["attribute_lift"] for d in per_pred])) if per_pred else 0.0
     best_slice_recall = float(max((d["error_recall"] for d in per_pred), default=0.0))
+    cumulative_recall = cumulative_union_error_recall(predicted, errors)
+    full_union_recall = union_error_recall(predicted, errors)
+    topk_recall = topk_union_error_recall(predicted, errors, recall_topk_slices)
 
     return {
         "overall_error_rate": overall_err,
         "n_predicted": len(predicted),
         "n_reference": len(reference),
         "reference_definition": "full attribute-defined subgroup",
+        "recall_topk_slices": int(recall_topk_slices),
         "precision": float(np.mean([d["precision"] for d in per_pred])) if per_pred else 0.0,
         "union_precision": union_precision(predicted, errors),
-        "union_error_recall": union_error_recall(predicted, errors),
+        "topk_union_error_recall": topk_recall,
+        "full_union_error_recall": full_union_recall,
+        "cumulative_union_error_recall_by_rank": cumulative_recall,
         "best_slice_error_recall": best_slice_recall,
         "mean_error_concentration": mean_ec,
         "discovery_rate_iou25": dr_25,
@@ -373,6 +409,7 @@ def evaluate_all(
         "per_predicted_partition": per_pred,
         "per_reference_partition": per_ref,
         # Backward-compatible aliases used by older docs/notebooks.
+        "union_error_recall": topk_recall,
         "best_error_recall": best_slice_recall,
         "mean_purity_lift": mean_attr_lift,
     }

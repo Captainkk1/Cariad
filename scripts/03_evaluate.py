@@ -73,6 +73,7 @@ def main() -> None:
         predicted, ref_parts, predictions,
         all_attributes=all_attributes,
         n_total=n_total,
+        recall_topk_slices=int(cfg["evaluation"].get("recall_topk_slices", 3)),
         exclude_attributes=_excluded_attributes(cfg),
         top_attribute_summaries=int(cfg["evaluation"].get("interpretability_top_attributes", 3)),
     )
@@ -91,6 +92,7 @@ def main() -> None:
 
 
 def _render_report(m: dict) -> str:
+    recall_k = int(m["recall_topk_slices"])
     lines = [
         f"# Error Mode Discovery Report -- {m['method']} ({m['split']})",
         "",
@@ -105,7 +107,8 @@ def _render_report(m: dict) -> str:
         "|:---|---:|",
         f"| Mean precision | {m['precision']:.3f} |",
         f"| Union precision | {m['union_precision']:.3f} |",
-        f"| Union error recall | {m['union_error_recall']:.3f} |",
+        f"| Recall@{recall_k} slices | {m['topk_union_error_recall']:.3f} |",
+        f"| Full union error recall (diagnostic) | {m['full_union_error_recall']:.3f} |",
         f"| Best slice error recall | {m['best_slice_error_recall']:.3f} |",
         f"| Mean Error Concentration | {m['mean_error_concentration']:.2f}x |",
         f"| Discovery Rate (IoU>=0.25) | {m['discovery_rate_iou25']:.3f} |",

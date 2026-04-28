@@ -44,7 +44,7 @@
 
 - Mean precision
 - Union precision
-- Union error recall
+- Recall@K slices
 - Mean error concentration
 - Discovery rate at IoU 0.25 / 0.50
 - Mean attribute lift
@@ -84,6 +84,6 @@
 ## Slide 11. Backup / Q&A
 
 - Why full-group reference instead of error-only reference?
-- Why union recall instead of only best-slice recall?
+- Why Recall@K slices instead of full-union recall?
 - Why exclude the target attribute from interpretability metrics?
 - If `loss_only` wins recall, why do we still need clustering methods?
