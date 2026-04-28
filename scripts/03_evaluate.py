@@ -73,6 +73,8 @@ def main() -> None:
         predicted, ref_parts, predictions,
         all_attributes=all_attributes,
         n_total=n_total,
+        exclude_attributes=_excluded_attributes(cfg),
+        top_attribute_summaries=int(cfg["evaluation"].get("interpretability_top_attributes", 3)),
     )
     metrics["method"] = method
     metrics["split"] = args.split
@@ -95,42 +97,75 @@ def _render_report(m: dict) -> str:
         f"* Target attribute: **{m['target_attribute']}**",
         f"* Overall classifier error rate: **{m['overall_error_rate']:.4f}**",
         f"* Reference partitions: {m['n_reference']}, Predicted: {m['n_predicted']}",
+        f"* Reference definition: **{m['reference_definition']}**",
         "",
-        "## Headline metrics (5-metric bundle)",
+        "## Headline metrics",
         "",
         "| Metric | Value |",
         "|:---|---:|",
-        f"| Precision (mean) | {m['precision']:.3f} |",
-        f"| Best Error Recall | {m['best_error_recall']:.3f} |",
+        f"| Mean precision | {m['precision']:.3f} |",
+        f"| Union precision | {m['union_precision']:.3f} |",
+        f"| Union error recall | {m['union_error_recall']:.3f} |",
+        f"| Best slice error recall | {m['best_slice_error_recall']:.3f} |",
         f"| Mean Error Concentration | {m['mean_error_concentration']:.2f}x |",
         f"| Discovery Rate (IoU>=0.25) | {m['discovery_rate_iou25']:.3f} |",
         f"| Discovery Rate (IoU>=0.50) | {m['discovery_rate_iou50']:.3f} |",
-        f"| Mean Purity Lift | {m['mean_purity_lift']:.3f} |",
+        f"| Mean attribute lift | {m['mean_attribute_lift']:.3f} |",
         "",
         "## Predicted partitions (by algorithm score)",
-        "| rank | size | score | prec | recall | err_conc | pur_lift | best ref | IoU |",
-        "|---:|---:|---:|---:|---:|---:|---:|:---|---:|",
+        "| rank | size | score | prec | recall | err_conc | attr_lift | top attr | best ref | group IoU | error IoU |",
+        "|---:|---:|---:|---:|---:|---:|---:|:---|:---|---:|---:|",
     ]
     for d in m["per_predicted_partition"]:
         lines.append(
             f"| {d['rank']} | {d['size']} | {d['score']:.3f} | "
             f"{d['precision']:.3f} | {d['error_recall']:.3f} | "
             f"{d['error_concentration']:.2f}x | "
-            f"{d['purity_lift']:.3f} | {d.get('best_matching_ref') or '--'} | "
-            f"{d['best_ref_iou']:.3f} |"
+            f"{d['attribute_lift']:.3f} | {d.get('attribute_descriptor') or '--'} | "
+            f"{d.get('best_matching_ref') or '--'} | "
+            f"{d['best_ref_iou']:.3f} | {d['best_ref_error_iou']:.3f} |"
         )
     lines += [
         "",
+        "## Predicted partition interpretations",
+        "",
+    ]
+    for d in m["per_predicted_partition"][: min(5, len(m["per_predicted_partition"]))]:
+        label = f"slice {d['rank']} (size={d['size']}, prec={d['precision']:.3f}, err_conc={d['error_concentration']:.2f}x)"
+        lines.append(f"### {label}")
+        attrs = d.get("top_attributes", [])
+        if not attrs:
+            lines.append("- No attribute summary available.")
+        else:
+            for item in attrs:
+                lines.append(
+                    "- "
+                    f"{item['attribute']}={item['value']} | "
+                    f"partition share={item['partition_share']:.3f}, "
+                    f"population share={item['population_share']:.3f}, "
+                    f"lift={item['lift']:.3f}"
+                )
+        lines.append("")
+
+    lines += [
         "## Reference partitions (worst-error first)",
-        "| attribute | val | size | err_rate | best IoU | matched pred |",
-        "|:---|---:|---:|---:|---:|---:|",
+        "| attribute | val | group size | n_errors | err_rate | err_lift | best group IoU | best error IoU | matched pred |",
+        "|:---|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for g in m["per_reference_partition"]:
         lines.append(
-            f"| {g['attribute']} | {g['value']} | {g['size']} | "
-            f"{g['error_rate']:.3f} | {g['best_iou']:.3f} | {g['best_pred_rank']} |"
+            f"| {g['attribute']} | {g['value']} | {g['group_size']} | "
+            f"{g['n_errors']} | {g['error_rate']:.3f} | {g['error_lift']:.2f}x | "
+            f"{g['best_iou']:.3f} | {g['best_error_iou']:.3f} | {g['best_pred_rank']} |"
         )
     return "\n".join(lines) + "\n"
+
+
+def _excluded_attributes(cfg: dict) -> list[str]:
+    excluded: list[str] = []
+    if cfg["evaluation"].get("exclude_target_from_attribute_lift", True):
+        excluded.append(cfg["data"]["target_attribute"])
+    return excluded
 
 
 if __name__ == "__main__":

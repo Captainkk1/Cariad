@@ -26,6 +26,8 @@ from src.evaluation import (
     precision,
     purity_lift,
     slice_iou,
+    union_error_recall,
+    union_precision,
 )
 from src.models import BinaryClassifier
 
@@ -133,6 +135,22 @@ class TestMetrics:
         errors = np.array([True, True, False, False])
         assert error_recall([0], errors) == 0.5
 
+    def test_union_error_recall_partial(self):
+        errors = np.array([True, True, False, False])
+        pred = [
+            PredictedSlice(sample_indices=np.array([0]), score=1.0),
+            PredictedSlice(sample_indices=np.array([1, 2]), score=0.5),
+        ]
+        assert union_error_recall(pred, errors) == 1.0
+
+    def test_union_precision(self):
+        errors = np.array([True, True, False, False])
+        pred = [
+            PredictedSlice(sample_indices=np.array([0]), score=1.0),
+            PredictedSlice(sample_indices=np.array([1, 2]), score=0.5),
+        ]
+        assert union_precision(pred, errors) == pytest.approx(2 / 3)
+
     def test_error_concentration_above_one(self):
         errors = np.array([True, True, False, False, False, False, False, False, False, False])
         ec = error_concentration([0, 1], errors)
@@ -146,7 +164,18 @@ class TestMetrics:
 
     def test_discovery_rate(self):
         pred = [PredictedSlice(sample_indices=np.array([0, 1, 2]), score=1.0)]
-        ref = [ReferencePartition("a", 1, np.array([0, 1, 2]), 0.5, 10, 3)]
+        ref = [
+            ReferencePartition(
+                attribute="a",
+                value=1,
+                sample_indices=np.array([0, 1, 2]),
+                error_indices=np.array([0, 1]),
+                error_rate=0.5,
+                error_lift=2.0,
+                group_size=3,
+                n_errors=2,
+            )
+        ]
         assert discovery_rate(pred, ref, iou_threshold=0.5) == 1.0
 
 
@@ -163,7 +192,7 @@ class TestEvaluateAll:
         algo = build("loss_cluster", cfg)
         slices = algo(meta, feats)
 
-        # Match production semantics: reference = error subset of an attribute subgroup
+        # Match production semantics: reference = full attribute subgroup
         err = meta["is_error"].to_numpy()
         ref_pair = None
         for col in synthetic_attributes.columns:
@@ -175,10 +204,12 @@ class TestEvaluateAll:
                     ref_pair = ReferencePartition(
                         attribute=col,
                         value=int(v),
-                        sample_indices=eidx,
+                        sample_indices=gidx,
+                        error_indices=eidx,
                         error_rate=float(err[gmask].mean()),
+                        error_lift=2.0,
                         group_size=int(gmask.sum()),
-                        size=int(len(eidx)),
+                        n_errors=int(len(eidx)),
                     )
                     break
             if ref_pair is not None:
@@ -192,8 +223,9 @@ class TestEvaluateAll:
             n_total=N_SAMPLES,
         )
         for key in (
-            "precision", "best_error_recall", "mean_error_concentration",
-            "discovery_rate_iou25", "discovery_rate_iou50", "mean_purity_lift",
+            "precision", "union_precision", "union_error_recall",
+            "best_slice_error_recall", "mean_error_concentration",
+            "discovery_rate_iou25", "discovery_rate_iou50", "mean_attribute_lift",
         ):
             assert key in result, f"Missing key: {key}"
             assert isinstance(result[key], float)

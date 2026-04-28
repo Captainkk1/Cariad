@@ -71,6 +71,9 @@ python scripts/04_compare.py --config configs/colab.yaml
 
 # 3. (Optional) Detailed report for one algorithm
 python scripts/03_evaluate.py --config configs/colab.yaml --method loss_cluster
+
+# 4. Generate a submission-style markdown summary from the latest run
+python scripts/05_generate_assignment_md.py --config configs/colab.yaml
 ```
 
 ## Discovery algorithms (complexity ladder)
@@ -86,11 +89,12 @@ python scripts/03_evaluate.py --config configs/colab.yaml --method loss_cluster
 
 | Metric | Measures | Ideal |
 |:---|:---|:---:|
-| **Precision** | Fraction of predicted partition that are errors | High |
-| **Error Recall** | Fraction of all errors captured | High |
+| **Mean Precision** | Average error fraction across predicted partitions | High |
+| **Union Precision** | Error fraction of the union of all predicted partitions | High |
+| **Union Error Recall** | Fraction of all errors captured by the union of predicted partitions | High |
 | **Error Concentration** | Slice error rate / overall error rate | >> 1 |
 | **Discovery Rate** | Fraction of reference modes recovered (IoU >= threshold) | High |
-| **Purity lift** | Best per-attribute purity of a partition minus population baseline (interpretability) | High |
+| **Attribute lift** | Strongest per-attribute enrichment above population baseline | High |
 
 ## Smoke test
 
