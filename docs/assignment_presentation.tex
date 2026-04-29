@@ -45,26 +45,16 @@
 \setbeamercolor{itemize subitem}{fg=SlateBlue}
 
 \setbeamertemplate{frametitle}{
-  \vspace{0.15cm}
+  \vspace{0.08cm}
   \insertframetitle\par
-  \vspace{0.05cm}
+  \vspace{0.03cm}
   \color{LineGray}\rule{\linewidth}{0.6pt}
 }
 
-\setbeamertemplate{footline}{
-  \leavevmode
-  \hbox{
-    \begin{beamercolorbox}[wd=.42\paperwidth,ht=2.7ex,dp=1.2ex,leftskip=0.5cm]{author in head/foot}
-      \color{SoftGray}\scriptsize Benchmark / evaluation-oriented assignment
-    \end{beamercolorbox}
-    \begin{beamercolorbox}[wd=.40\paperwidth,ht=2.7ex,dp=1.2ex,center]{title in head/foot}
-      \color{SoftGray}\scriptsize \insertshorttitle
-    \end{beamercolorbox}
-    \begin{beamercolorbox}[wd=.18\paperwidth,ht=2.7ex,dp=1.2ex,rightskip=0.5cm,right]{date in head/foot}
-      \color{SoftGray}\scriptsize \insertframenumber{} / \inserttotalframenumber
-    \end{beamercolorbox}
-  }
-}
+\setbeamertemplate{footline}{}
+
+\addtobeamertemplate{itemize/enumerate body begin}{\setlength{\itemsep}{0.16em}\setlength{\parskip}{0pt}}{}
+\addtobeamertemplate{itemize/enumerate subbody begin}{\setlength{\itemsep}{0.10em}\setlength{\parskip}{0pt}}{}
 
 % -------------------------------------------------
 % Helpers
@@ -93,9 +83,10 @@
 \newcolumntype{Y}{>{\RaggedRight\arraybackslash}X}
 
 % Try both relative layouts:
-% 1) compiling from docs/
-% 2) compiling from repo root
-\graphicspath{{../outputs/blond_hair_benchmark/}{outputs/blond_hair_benchmark/}}
+% 1) compiling from docs/ with local figures/
+% 2) compiling from docs/ against outputs/
+% 3) compiling from repo root
+\graphicspath{{figures/}{../outputs/blond_hair_benchmark/}{outputs/blond_hair_benchmark/}}
 
 % -------------------------------------------------
 % Title info
@@ -163,85 +154,83 @@ A classifier can have high average accuracy while still failing systematically o
 % -------------------------------------------------
 \begin{frame}{2. Related Work}
 \begin{columns}[T,totalwidth=\linewidth]
-\begin{column}{0.32\linewidth}
-\begin{block}{Group robustness}
-\small
+\begin{column}{0.49\linewidth}
+\begin{block}{Three related lines}
+\footnotesize
 \begin{itemize}
-  \item Known groups at training time
-  \item Optimize worst-group performance
-  \item Representative work:
-  \begin{itemize}
-    \item GroupDRO
-  \end{itemize}
+  \item \textbf{Group robustness}: e.g. GroupDRO, JTT
+  \item \textbf{Slice discovery}: e.g. GEORGE, Domino, Spotlight
+  \item \textbf{Evaluation-oriented work}: e.g. SpotCheck / PlaneSpot, DEIM-style human evaluation
+\end{itemize}
+\end{block}
+
+\begin{block}{What they contribute}
+\footnotesize
+\begin{itemize}
+  \item Robustness work shows why subgroup failures matter.
+  \item Discovery work shows how to automatically propose slices.
+  \item Evaluation work suggests recall / overlap / coherence as useful dimensions.
 \end{itemize}
 \end{block}
 \end{column}
 
-\begin{column}{0.32\linewidth}
-\begin{block}{Slice / error mode discovery}
-\small
+\begin{column}{0.49\linewidth}
+\begin{block}{What is still missing}
+\footnotesize
 \begin{itemize}
-  \item Automatically discover underperforming partitions
-  \item Model debugging rather than retraining only
-  \item Representative work:
-  \begin{itemize}
-    \item GEORGE
-    \item Domino
-    \item SpotCheck
-  \end{itemize}
+  \item Robustness methods usually assume groups are already known.
+  \item Discovery papers often report only precision-at-k or F1-style summaries.
+  \item Human studies do not scale easily.
+  \item Synthetic benchmarks do not always transfer cleanly to real image data.
 \end{itemize}
 \end{block}
-\end{column}
 
-\begin{column}{0.32\linewidth}
-\begin{block}{Evaluation gap}
-\small
-\begin{itemize}
-  \item Existing work often uses partial metrics
-  \item Synthetic or tightly controlled setups are common
-  \item Limited comparability across methods
-\end{itemize}
+\begin{block}{Our position}
+\footnotesize
+We focus on a \textbf{real-data benchmark} that evaluates whether a discovery method finds useful failure structure under the assignment constraint that fine-grained attributes are hidden during discovery.
 \end{block}
 \end{column}
 \end{columns}
 
 \vspace{0.15cm}
 \begin{alertblock}{Gap statement}
-There is no unified, lightweight, real-data benchmark for evaluating error mode discovery quality in this assignment setting.
+The gap is not another discovery algorithm, but a unified protocol for evaluating error harvesting, subgroup recovery, and interpretability on the same real dataset.
 \end{alertblock}
 \end{frame}
 
 % -------------------------------------------------
 % 3. Benchmark
 % -------------------------------------------------
-\begin{frame}{3. Benchmark}
+\begin{frame}{3. Benchmark Design: Protocol}
 \begin{columns}[T,totalwidth=\linewidth]
-\begin{column}{0.50\linewidth}
-\begin{block}{Benchmark = Setup + Metrics}
-\scriptsize
-\begin{itemize}
-  \item \textbf{Setup}: task, classifier, discovery methods, reference-group construction.
-  \item \textbf{Metrics}: precision, recall, overlap, and interpretability once slices are produced.
-\end{itemize}
-\end{block}
-
+\begin{column}{0.57\linewidth}
 \begin{block}{Protocol}
 \scriptsize
 \begin{itemize}
-  \item Discovery uses images, labels, and classifier-derived signals only.
-  \item Evaluation uses held-out CelebA attributes as \textbf{attribute-defined reference groups}.
-  \item Reference groups are \textbf{full subgroups}, not error-only subsets.
+  \item Discovery sees only images, target labels, and classifier-derived signals such as loss or features.
+  \item Held-out CelebA attributes are used \textbf{only at evaluation time}.
+  \item Reference groups are \textbf{full attribute-defined subgroups}, not error-only subsets.
+  \item Current reference construction uses single attributes, top-10 worst groups, minimum size 50, and minimum error count 5.
+\end{itemize}
+\end{block}
+
+\begin{block}{Why this is fair}
+\scriptsize
+\begin{itemize}
+  \item Discovery cannot peek at the attribute-based ``answers''.
+  \item Full-group references test subgroup recovery, not just overlap with error sets.
+  \item Single-attribute references stay tractable and interpretable.
 \end{itemize}
 \end{block}
 \end{column}
 
-\begin{column}{0.47\linewidth}
+\begin{column}{0.39\linewidth}
 \begin{center}
 \begin{tikzpicture}[
-  scale=0.82,
+  scale=0.80,
   transform shape,
   node distance=0.28cm and 0.18cm,
-  box/.style={draw=MainBlue, rounded corners=2pt, thick, fill=BlockBg, minimum height=0.72cm, align=center, text width=2.55cm},
+  box/.style={draw=MainBlue, rounded corners=2pt, thick, fill=BlockBg, minimum height=0.66cm, align=center, text width=2.35cm},
   arrow/.style={-{Latex[length=2.8mm]}, thick, draw=SlateBlue}
 ]
 \scriptsize
@@ -255,12 +244,60 @@ There is no unified, lightweight, real-data benchmark for evaluating error mode 
 \end{tikzpicture}
 \end{center}
 
-\vspace{0.1cm}
+\vspace{0.06cm}
 \begin{alertblock}{Takeaway}
-The benchmark should tell apart hard-example mining from structured, interpretable error mode discovery.
+\footnotesize
+This protocol is designed to separate one big hard-example bucket from slices that recover meaningful and interpretable failure structure.
 \end{alertblock}
 \end{column}
 \end{columns}
+\end{frame}
+
+\begin{frame}{3. Benchmark Design: Design Choices}
+\begin{columns}[T,totalwidth=\linewidth]
+\begin{column}{0.56\linewidth}
+\begin{block}{Design decisions}
+\scriptsize
+\begin{tabularx}{\linewidth}{@{}lY@{}}
+\toprule
+\textbf{Choice} & \textbf{Reason} \\
+\midrule
+Full subgroup references & Closer to the concept of an underperforming subgroup \\
+No attributes in discovery & Preserves benchmark fairness \\
+Single-attribute references & Interpretable and avoids combinatorial explosion \\
+Top-K reference groups & Stable comparison across methods \\
+\bottomrule
+\end{tabularx}
+\end{block}
+\end{column}
+
+\begin{column}{0.40\linewidth}
+\begin{block}{Current reference setup}
+\footnotesize
+\begin{itemize}
+  \item top-10 worst attribute-defined groups
+  \item minimum group size = 50
+  \item minimum error count = 5
+\end{itemize}
+\end{block}
+
+\begin{block}{What this enforces}
+\footnotesize
+\begin{itemize}
+  \item fair separation between discovery and evaluation
+  \item tractable subgroup definitions
+  \item stable comparison across methods
+  \item interpretable benchmark outputs
+\end{itemize}
+\end{block}
+\end{column}
+\end{columns}
+
+\vspace{0.08cm}
+\begin{alertblock}{Main idea}
+\footnotesize
+The benchmark is not only a metric bundle; it is also a protocol for deciding what discovery is allowed to see and what counts as a meaningful recovered subgroup.
+\end{alertblock}
 \end{frame}
 
 % -------------------------------------------------
@@ -334,49 +371,49 @@ The setup is intentionally simple: the point is not SOTA accuracy, but a realist
 \vspace{0.08cm}
 \begin{beamercolorbox}[wd=\linewidth,rounded=true,sep=0.22cm]{block body}
 \small
-\textbf{Design principle:} methods form a simple ladder from random partitioning to structured slicing, so evaluation can test whether stronger discovery behavior is actually reflected in the benchmark.
+\textbf{Design principle:} methods form a simple ladder from random partitioning to structured slicing; the optional GMM baseline uses \textbf{task labels for class-conditional modeling}, not held-out CelebA attributes.
 \end{beamercolorbox}
 \end{frame}
 
 % -------------------------------------------------
 % 5. Metrics
 % -------------------------------------------------
-\begin{frame}{5. Metrics}
-\begin{columns}[T,totalwidth=\linewidth]
-\begin{column}{0.49\linewidth}
-\begin{block}{Core metrics}
-\small
+\begin{frame}{5. Metrics: Error-Finding Metrics}
+\scriptsize
+\begin{block}{Reported metrics}
+\textit{Notation:} \(E\) = all error samples, \(p_i\) = discovered slice, \(p_{(i)}\) = slice ranked by score.
+\vspace{0.05cm}
 \begin{itemize}
-  \item Union precision
-  \item Recall@1 / Recall@3 / Recall@5
-  \item Discovery rate @ IoU
-  \item Mean attribute lift
+  \item \textbf{Union Precision} \(\;=\; \dfrac{|E \cap \cup_i p_i|}{|\cup_i p_i|}\). Measures whether the merged review pool is overall worth inspecting.
+  \item \textbf{Recall@K} \(\;=\; \dfrac{|E \cap \cup_{i=1}^{K} p_{(i)}|}{|E|}\), reported at \(K=1,3,5\). Measures how many total errors are recovered under a limited review budget.
+  \item \textbf{Best-Slice Recall} \(\;=\; \max_p \dfrac{|E \cap p|}{|E|}\). Measures how strong the single best discovered slice is by itself.
 \end{itemize}
 \end{block}
-\end{column}
-
-\begin{column}{0.49\linewidth}
-\begin{block}{Diagnostic metrics}
-\small
-\begin{itemize}
-  \item Mean error concentration
-  \item Best-slice recall
-  \item Full-union recall (\textit{diagnostic only})
-\end{itemize}
-\end{block}
-\end{column}
-\end{columns}
-
-\vspace{0.12cm}
-\begin{alertblock}{Key principle}
-No single metric is sufficient; large slices may maximize recall while structured slices improve mode separation and interpretability.
-\end{alertblock}
 
 \vspace{0.08cm}
-\begin{block}{Why Recall@K instead of only full-union recall}
-\small
-In this benchmark, full-union recall quickly saturates once many slices jointly cover most samples. Recall@K better reflects realistic review budget and early triage usefulness.
+\begin{alertblock}{Why this group matters}
+\scriptsize
+These are the headline \textbf{error-finding} metrics: they tell us whether a method helps a practitioner quickly surface model errors, especially when only a few slices can be reviewed.
+\end{alertblock}
+\end{frame}
+
+\begin{frame}{5. Metrics: Recovery and Interpretation Metrics}
+\scriptsize
+\begin{block}{Reported metrics}
+\textit{Notation:} \(r\) = overall error rate, \(G\) = reference groups, \(A\) = held-out attribute, \(\tau\) = IoU threshold.
+\vspace{0.05cm}
+\begin{itemize}
+  \item \textbf{Mean Error Concentration} \(\;=\; \dfrac{1}{|P|}\sum_{p \in P}\dfrac{\mathrm{error\_rate}(p)}{r}\). Measures how much more error-dense the discovered slices are than the overall population.
+  \item \textbf{Discovery Rate@\(\tau\)} \(\;=\; \dfrac{1}{|G|}\sum_{g \in G}\mathbf{1}\!\left[\exists p:\mathrm{IoU}(p,g)\ge\tau\right]\), reported at \(\tau=0.25,0.50\). Measures how many reference subgroups are actually recovered.
+  \item \textbf{Mean Attribute Lift} \(\;=\; \dfrac{1}{|P|}\sum_{p \in P}\max_{A,v}\big[\Pr(A{=}v\mid p)-\Pr(A{=}v)\big]\). Measures whether a slice is strongly enriched for a human-interpretable attribute.
+\end{itemize}
 \end{block}
+
+\vspace{0.08cm}
+\begin{alertblock}{Key principle}
+\scriptsize
+These are the \textbf{structure and interpretation} metrics: they tell us whether the discovered slices are concentrated, subgroup-like, and semantically interpretable rather than just large hard-example buckets.
+\end{alertblock}
 \end{frame}
 
 % -------------------------------------------------
@@ -410,37 +447,108 @@ Best-slice recall        & 0.114 & 1.000 & 0.128 & 0.286 \\
 \vspace{0.1cm}
 % This figure should be the exported cumulative recall summary:
 % outputs/blond_hair_benchmark/cumulative_recall_val.png
-\IfFileExists{cumulative_recall_val.png}{
+\IfFileExists{figures/cumulative_recall_val.png}{
   \begin{center}
-  \includegraphics[width=0.86\linewidth]{cumulative_recall_val.png}
+  \includegraphics[width=0.82\linewidth,height=2.05cm,keepaspectratio]{figures/cumulative_recall_val.png}
   \end{center}
 }{
-  \centering\fileplaceholder{0.86\linewidth}{2.35cm}{cumulative_recall_val.png}
+  \centering\fileplaceholder{0.82\linewidth}{2.05cm}{cumulative_recall_val.png}
 }
 \end{column}
 
 \begin{column}{0.30\linewidth}
 \begin{alertblock}{Interpretation}
-\small
+\footnotesize
 \begin{itemize}
-  \item \texttt{loss\_only} is strongest on budgeted recall.
-  \item \texttt{loss\_cluster} is strongest on error concentration / purity.
-  \item \texttt{feature\_gmm} is strongest on subgroup overlap and interpretability.
-  \item No method wins every metric.
+  \item \texttt{loss\_only}: best budgeted recall
+  \item \texttt{loss\_cluster}: best purity / concentration
+  \item \texttt{feature\_gmm}: best subgroup overlap / interpretability
+  \item No global winner across all metrics
 \end{itemize}
 \end{alertblock}
+\end{column}
+\end{columns}
+\end{frame}
 
-\begin{block}{Takeaway}
+% -------------------------------------------------
+% 6. Results - recall curves by method
+% -------------------------------------------------
+\begin{frame}{6. Results: Recall Curves by Method (1/2)}
 \small
-The benchmark clearly separates:
-\begin{itemize}
-  \item error detection
-  \item mode separation
-  \item coarse subgroup recovery
-\end{itemize}
+\begin{columns}[T,totalwidth=\linewidth]
+\begin{column}{0.49\linewidth}
+\begin{block}{random}
+\centering
+\IfFileExists{figures/cumulative_recall_random_val.png}{
+  \includegraphics[width=0.96\linewidth,height=3.25cm,keepaspectratio]{figures/cumulative_recall_random_val.png}
+}{
+  \fileplaceholder{0.96\linewidth}{3.25cm}{cumulative_recall_random_val.png}
+}
+
+\vspace{0.04cm}
+Early recall stays low and increases almost linearly, which is what a floor baseline should look like.
+\end{block}
+\end{column}
+
+\begin{column}{0.49\linewidth}
+\begin{block}{loss\_only}
+\centering
+\IfFileExists{figures/cumulative_recall_loss_only_val.png}{
+  \includegraphics[width=0.96\linewidth,height=3.25cm,keepaspectratio]{figures/cumulative_recall_loss_only_val.png}
+}{
+  \fileplaceholder{0.96\linewidth}{3.25cm}{cumulative_recall_loss_only_val.png}
+}
+
+\vspace{0.04cm}
+Recall jumps to 1.0 at rank 1, showing that one large hard-example bucket already captures nearly all errors.
 \end{block}
 \end{column}
 \end{columns}
+
+\vspace{0.03cm}
+\begin{alertblock}{Reading}
+\footnotesize
+These two plots contrast a floor baseline with extreme error harvesting: \texttt{random} rises slowly, while \texttt{loss\_only} front-loads essentially all recall.
+\end{alertblock}
+\end{frame}
+
+\begin{frame}{6. Results: Recall Curves by Method (2/2)}
+\small
+\begin{columns}[T,totalwidth=\linewidth]
+\begin{column}{0.49\linewidth}
+\begin{block}{loss\_cluster}
+\centering
+\IfFileExists{figures/cumulative_recall_loss_cluster_val.png}{
+  \includegraphics[width=0.96\linewidth,height=3.25cm,keepaspectratio]{figures/cumulative_recall_loss_cluster_val.png}
+}{
+  \fileplaceholder{0.96\linewidth}{3.25cm}{cumulative_recall_loss_cluster_val.png}
+}
+
+\vspace{0.04cm}
+Recall accumulates gradually across many slices, consistent with splitting errors into small, high-purity pockets.
+\end{block}
+\end{column}
+
+\begin{column}{0.49\linewidth}
+\begin{block}{feature\_gmm}
+\centering
+\IfFileExists{figures/cumulative_recall_feature_gmm_val.png}{
+  \includegraphics[width=0.96\linewidth,height=3.25cm,keepaspectratio]{figures/cumulative_recall_feature_gmm_val.png}
+}{
+  \fileplaceholder{0.96\linewidth}{3.25cm}{cumulative_recall_feature_gmm_val.png}
+}
+
+\vspace{0.04cm}
+Early recall is stronger than \texttt{loss\_cluster} and reaches near-complete coverage by rank 8, but with broader, lower-purity slices.
+\end{block}
+\end{column}
+\end{columns}
+
+\vspace{0.03cm}
+\begin{alertblock}{Why these plots matter}
+\footnotesize
+The per-method curves make the trade-off visible: \texttt{loss\_only} front-loads recall, \texttt{loss\_cluster} spreads recall across many precise slices, and \texttt{feature\_gmm} gains coverage through broader subgroup-style slices.
+\end{alertblock}
 \end{frame}
 
 % -------------------------------------------------
@@ -466,8 +574,8 @@ The benchmark clearly separates:
 \centering
 % Insert exported grid:
 % outputs/blond_hair_benchmark/grid_loss_cluster_slice0_val.png
-\IfFileExists{grid_loss_cluster_slice0_val.png}{
-  \includegraphics[width=0.95\linewidth,height=1.95cm,keepaspectratio]{grid_loss_cluster_slice0_val.png}
+\IfFileExists{figures/grid_loss_cluster_slice0_val.png}{
+  \includegraphics[width=0.95\linewidth,height=1.95cm,keepaspectratio]{figures/grid_loss_cluster_slice0_val.png}
 }{
   \fileplaceholder{0.95\linewidth}{1.95cm}{grid_loss_cluster_slice0_val.png}
 }
@@ -491,8 +599,8 @@ The benchmark clearly separates:
 \centering
 % Insert exported grid:
 % outputs/blond_hair_benchmark/grid_loss_cluster_slice2_val.png
-\IfFileExists{grid_loss_cluster_slice2_val.png}{
-  \includegraphics[width=0.95\linewidth,height=1.95cm,keepaspectratio]{grid_loss_cluster_slice2_val.png}
+\IfFileExists{figures/grid_loss_cluster_slice2_val.png}{
+  \includegraphics[width=0.95\linewidth,height=1.95cm,keepaspectratio]{figures/grid_loss_cluster_slice2_val.png}
 }{
   \fileplaceholder{0.95\linewidth}{1.95cm}{grid_loss_cluster_slice2_val.png}
 }
@@ -516,8 +624,8 @@ The benchmark clearly separates:
 \centering
 % Insert exported grid:
 % outputs/blond_hair_benchmark/grid_feature_gmm_slice0_val.png
-\IfFileExists{grid_feature_gmm_slice0_val.png}{
-  \includegraphics[width=0.95\linewidth,height=1.95cm,keepaspectratio]{grid_feature_gmm_slice0_val.png}
+\IfFileExists{figures/grid_feature_gmm_slice0_val.png}{
+  \includegraphics[width=0.95\linewidth,height=1.95cm,keepaspectratio]{figures/grid_feature_gmm_slice0_val.png}
 }{
   \fileplaceholder{0.95\linewidth}{1.95cm}{grid_feature_gmm_slice0_val.png}
 }
@@ -532,72 +640,75 @@ The benchmark clearly separates:
 \end{frame}
 
 % -------------------------------------------------
-% 6. Results - robustness
+% 7. Limitations
 % -------------------------------------------------
-\begin{frame}{6. Results: Robustness / Sensitivity}
-\begin{columns}[T,totalwidth=\linewidth]
-\begin{column}{0.63\linewidth}
-\begin{block}{Selected robustness checks}
-\scriptsize
-\begin{tabular}{@{}lcccc@{}}
-\toprule
-\textbf{Setting} & \textbf{Recall@3} & \textbf{Recall@5} & \textbf{Mean Prec} & \textbf{DR@0.25} \\
-\midrule
-\texttt{loss\_cluster, k=5}  & 0.627 & 1.000 & 0.678 & 0.000 \\
-\texttt{loss\_cluster, k=10} & 0.305 & 0.495 & 0.684 & 0.000 \\
-\texttt{feature\_gmm, c=3}   & 0.490 & 0.991 & 0.111 & 0.300 \\
-\texttt{feature\_gmm, c=5}   & 0.452 & 0.686 & 0.109 & 0.300 \\
-\bottomrule
-\end{tabular}
+\begin{frame}{7. Limitations}
+\footnotesize
+\begin{block}{1. Empirical scope is still narrow}
+\begin{itemize}
+  \item Current evidence comes from \texttt{CelebA + Blond\_Hair + val} only.
+  \item We have not yet shown that the same trade-offs persist on \texttt{test} or on other target attributes.
+\end{itemize}
 \end{block}
 
 \vspace{0.08cm}
-\begin{block}{What this means}
-\small
+\begin{block}{2. Reference groups are only proxies}
 \begin{itemize}
-  \item Granularity changes early recall substantially.
-  \item The overall trade-off remains stable:
-  recall, concentration, and overlap still prefer different behaviors.
+  \item Attribute-defined groups are useful, but they are not a perfect oracle for real error modes.
+  \item Single-attribute references improve interpretability, but they can miss multi-factor failure modes.
+  \item \texttt{DR@0.50 = 0} suggests that strict subgroup recovery is still weak in the current setting.
 \end{itemize}
 \end{block}
-\end{column}
 
-\begin{column}{0.34\linewidth}
+\vspace{0.08cm}
+\begin{block}{3. Benchmark choices still matter}
+\begin{itemize}
+  \item The benchmark depends on slice ranking, reference construction, and IoU threshold choice.
+  \item It is better at separating discovery behaviors than assigning one universal final score.
+\end{itemize}
+\end{block}
+
+\vspace{0.1cm}
 \begin{alertblock}{Takeaway}
-\small
-The benchmark conclusion is not tied to one exact hyperparameter choice, but it is sensitive enough to reveal when slice granularity changes review usefulness.
+\footnotesize
+This benchmark is useful as a \textbf{structured evaluation protocol}, but it should be viewed as an informative proxy rather than a complete ground-truth oracle.
 \end{alertblock}
-
-\begin{block}{Important framing}
-\small
-This sweep is for benchmark robustness, not for claiming a tuned best algorithm.
-\end{block}
-\end{column}
-\end{columns}
 \end{frame}
 
 % -------------------------------------------------
-% 7. Conclusion
+% 8. Conclusion
 % -------------------------------------------------
-\begin{frame}{7. Conclusion}
+\begin{frame}{8. Conclusion}
+\footnotesize
+\begin{block}{Objective conclusion from current results}
 \begin{itemize}
-  \item The benchmark is the main contribution.
-  \item Multi-metric evaluation is necessary for error mode discovery.
-  \item The benchmark distinguishes hard examples from true error modes.
-  \item Attribute-defined references are useful, but still approximate.
-  \item A natural next step is extension to richer perception tasks.
+  \item On this task, the benchmark separates at least three distinct behaviors: high-recall error harvesting, high-purity pocket discovery, and coarse subgroup recovery.
+  \item No single method wins globally, which is evidence that multi-metric evaluation is necessary.
+  \item The current evidence supports the benchmark as a useful comparison tool, not as a proof that one discovery method is universally best.
 \end{itemize}
+\end{block}
 
-\vspace{0.15cm}
+\vspace{0.08cm}
+\begin{block}{Key ingredients of the benchmark}
+\begin{itemize}
+  \item Hide fine-grained attributes during discovery to preserve fairness.
+  \item Build evaluation-time reference groups from held-out attributes, using full subgroups rather than error-only sets.
+  \item Use complementary metrics that separate error-finding utility from subgroup recovery and interpretability.
+  \item Compare methods with different discovery behaviors, so the benchmark can show meaningful trade-offs.
+\end{itemize}
+\end{block}
+
+\vspace{0.1cm}
 \begin{alertblock}{Final takeaway}
-Finding many errors is not enough. A useful error mode discovery method should also expose interpretable structure that aligns with systematic failure patterns.
+\footnotesize
+The main contribution is not a stronger classifier, but a benchmark that makes different error-mode discovery behaviors visible and comparable.
 \end{alertblock}
 \end{frame}
 
 % -------------------------------------------------
-% 8. Q&A
+% 9. Q&A
 % -------------------------------------------------
-\begin{frame}{8. Q\&A / Backup}
+\begin{frame}{9. Q\&A / Backup}
 \begin{columns}[T,totalwidth=\linewidth]
 \begin{column}{0.58\linewidth}
 \begin{block}{Likely discussion questions}

@@ -1,0 +1,346 @@
+\RequirePackage{iftex}
+\documentclass[11pt]{article}
+
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{textcomp}
+  \usepackage{CJKutf8}
+\else
+  \usepackage[UTF8]{ctex}
+\fi
+
+\usepackage[a4paper,margin=1in]{geometry}
+\usepackage{xcolor}
+\usepackage{amsmath}
+\usepackage{enumitem}
+\usepackage{parskip}
+\usepackage{hyperref}
+
+\setlist[itemize]{leftmargin=1.5em,itemsep=0.25em,topsep=0.35em}
+
+\definecolor{MainBlue}{RGB}{22,55,110}
+\definecolor{SoftGray}{RGB}{98,108,124}
+
+\newcommand{\slidesection}[1]{%
+  \section*{#1}
+  \addcontentsline{toc}{section}{#1}
+}
+
+\newenvironment{engscript}
+{\par\textbf{\textcolor{MainBlue}{English Script}}\par\begin{quote}}
+{\end{quote}}
+
+\newenvironment{cnnote}
+{\par\textbf{\textcolor{MainBlue}{中文注释}}\par\begin{itemize}}
+{\end{itemize}}
+
+\title{Interview Slide Script}
+\author{}
+\date{}
+
+\begin{document}
+\ifPDFTeX
+\begin{CJK*}{UTF8}{gbsn}
+\fi
+
+\maketitle
+\tableofcontents
+\newpage
+
+\slidesection{Slide 1. Title}
+\begin{engscript}
+Good morning, and thank you for the opportunity to present this work.
+
+This project is about benchmarking error mode discovery for a trained classifier. The key point is that my contribution is not a new predictive model. Instead, I design an evaluation framework that helps us judge whether a discovery method is actually finding useful failure structure.
+
+In one sentence, the question is: if a model debugging tool outputs a set of slices, how do we know whether those slices are genuinely informative?
+\end{engscript}
+\begin{cnnote}
+\item 开场要慢一点，先把题目讲清楚，不要一上来就讲方法细节。
+\item 这里最重要的定调是：\textbf{贡献不是更强模型，而是 benchmark。}
+\item 最后一句可以稍微停顿一下，把老师注意力拉到核心研究问题上。
+\end{cnnote}
+
+\slidesection{Slide 2. Introduction}
+\begin{engscript}
+Let me first define what I mean by an error mode.
+
+Here, an error mode is not just a single bad case. It is a systematic and human-understandable failure subgroup. That matters because a classifier can still have high average accuracy while consistently failing on a coherent subset of the data.
+
+The assignment also imposes an important constraint: during discovery, we are not allowed to use CelebA fine-grained attributes. So the central question becomes not how to invent the most complicated discovery algorithm, but how to evaluate whether a discovered partition is actually useful.
+\end{engscript}
+\begin{cnnote}
+\item 这一页的逻辑是：先定义 error mode，再解释为什么 accuracy 不够。
+\item ``systematic and human-understandable'' 这两个词要强调，因为后面 metrics 和 benchmark 都围绕这两个要求展开。
+\item 最后一句自然过渡到 benchmark 视角，而不是算法发明视角。
+\end{cnnote}
+
+\slidesection{Slide 3. Related Work}
+\begin{engscript}
+This slide summarizes the related work in four parts.
+
+First, on the top left, there are three related lines.
+
+The first line is group robustness, for example GroupDRO and JTT. This line shows why subgroup failures matter.
+
+The second line is slice discovery, for example GEORGE, Domino, and Spotlight. This line shows how to automatically propose slices.
+
+The third line is evaluation-oriented work, such as SpotCheck, PlaneSpot, and human-evaluation-style work. This line suggests that recall, overlap, and coherence are also important evaluation dimensions.
+
+Then, on the right, the missing part becomes clearer.
+
+Robustness methods usually assume groups are already known. Discovery papers often report only precision-at-k or F1-style summaries. Human studies do not scale easily. And synthetic benchmarks do not always transfer cleanly to real image data.
+
+So our position is the last box at the bottom right: we focus on a real-data benchmark that evaluates whether a discovery method finds useful failure structure under the assignment constraint that fine-grained attributes are hidden during discovery.
+\end{engscript}
+\begin{cnnote}
+\item 这一页不要脱离版面，最好按框的顺序讲：左上，左下，右上，右下。
+\item 每个 related line 只说一句它“贡献了什么”，不要展开成文献综述。
+\item 右侧的 missing 要直接对着 slide 里的四条念和解释。
+\item 最后一句落在 \textbf{Our position}：我们做的是 real-data benchmark，不是 another discovery algorithm。
+\end{cnnote}
+
+\slidesection{Slide 4. Benchmark Design: Protocol}
+\begin{engscript}
+The benchmark starts with a protocol, not just a list of metrics.
+
+During discovery, the method can only see images, task labels, and classifier-derived signals such as loss or features. During evaluation, I then use held-out CelebA attributes to construct reference groups.
+
+Another important choice is that the references are full attribute-defined subgroups, not error-only subsets. This makes the benchmark closer to the real notion of an underperforming subgroup.
+
+So the protocol enforces a clean separation: discovery cannot peek at the attribute-based answers, while evaluation can still test whether the discovered slices recover meaningful subgroup structure.
+\end{engscript}
+\begin{cnnote}
+\item 这一页重点不是背 bullet，而是讲清 discovery 和 evaluation 的权限分离。
+\item ``cannot peek at the answers'' 很适合口头讲，简洁又直观。
+\item full subgroup 和 error-only subset 的差异要点一下，为下一页 design choices 做铺垫。
+\end{cnnote}
+
+\slidesection{Slide 5. Benchmark Design: Design Choices}
+\begin{engscript}
+These design choices all serve the same goal: to make the benchmark fair, interpretable, and stable for comparison.
+
+I use full subgroup references because I want to evaluate whether a method recovers an underperforming subgroup, not just a bag of errors.
+
+I forbid attributes during discovery because otherwise the benchmark loses fairness.
+
+I use single-attribute references because they are still easy to interpret and avoid a combinatorial explosion.
+
+And I use top-K reference groups because this is more stable than relying on one absolute threshold.
+
+So the benchmark is not only a metric bundle. It is a protocol that defines what the method is allowed to see and what counts as a meaningful recovered subgroup.
+\end{engscript}
+\begin{cnnote}
+\item 这一页适合一句一句地讲 choice 和 reason，不要太快。
+\item 你可以把最后一句讲成这一页的总结句：benchmark 是 protocol，不只是 metrics。
+\item 如果老师问为什么不是 multi-attribute，这里先强调 tractability 和 interpretability。
+\end{cnnote}
+
+\slidesection{Slide 6. Setup: Dataset and Classifier}
+\begin{engscript}
+For the experimental setup, I use CelebA with Blond\_Hair as the target task.
+
+The current validation error rate is about 0.0679, which means the model accuracy is roughly 93.2 percent.
+
+The classifier itself is intentionally simple: a frozen pretrained ResNet-18 with a linear binary head.
+
+The reason is that this project is not trying to push accuracy as high as possible. What I need is a model that exhibits a stable and analyzable failure profile, so that different discovery methods can be evaluated on the same ground.
+\end{engscript}
+\begin{cnnote}
+\item 这里主动解释为什么模型简单，避免老师觉得模型太 baseline。
+\item 关键句是：\textbf{I need a stable and analyzable failure profile.}
+\item 数值只要顺口带过，不用停太久。
+\end{cnnote}
+
+\slidesection{Slide 7. Setup: Discovery and Evaluation}
+\begin{engscript}
+On top of this classifier, I compare four discovery baselines that form a simple ladder.
+
+Random partition is the floor baseline. It checks whether the benchmark mistakenly rewards meaningless partitions.
+
+Loss-only is the simplest non-trivial baseline. It is essentially a hard-example bucket built from high-loss samples.
+
+Loss-cluster first focuses on high-loss samples and then clusters them by feature similarity. So it tests whether the benchmark rewards local mode separation.
+
+Feature-GMM is the most structured baseline here. It uses task labels for class-conditional modeling in feature space, not the held-out CelebA attributes. Its role is to behave more like subgroup-style recovery.
+
+So these methods are not chosen to prove who is strongest. They are chosen to test whether the benchmark can separate clearly different discovery behaviors.
+\end{engscript}
+\begin{cnnote}
+\item 这一页一定要澄清：\texttt{feature\_gmm} 用的是 task labels，不是作弊看 attribute。
+\item 四个方法不要讲太细，讲它们分别代表什么 behavior 就够了。
+\item 最后一句非常重要，因为它决定后面结果的叙事方式。
+\end{cnnote}
+
+\slidesection{Slide 8. Metrics: Error-Finding Metrics}
+\begin{engscript}
+The first group of metrics measures error-finding utility.
+
+Union Precision asks: if I merge all discovered slices into one review pool, how error-dense is that pool overall?
+
+Recall at K asks: if a reviewer only has time to inspect the top K slices, how many total errors can be recovered? In the results, I report this at K equals 1, 3, and 5.
+
+Best-Slice Recall asks how strong the single best slice is by itself.
+
+So these are the headline metrics for practical review budget. They tell us whether a method is useful for quickly surfacing errors, but not yet whether those errors are organized into meaningful subgroup structure.
+\end{engscript}
+\begin{cnnote}
+\item 这一页不要念公式，公式是辅助视觉。口头上讲“this asks...”最清楚。
+\item `Recall@K` 是最好讲的 metric，要把 limited review budget 这个现实场景强调出来。
+\item 最后一句要和下一页衔接：这类指标只说明“会不会抓错”，还没说明“抓到的是不是结构化模式”。
+\end{cnnote}
+
+\slidesection{Slide 9. Metrics: Recovery and Interpretation Metrics}
+\begin{engscript}
+The second group focuses on structure and interpretation.
+
+Mean Error Concentration measures whether the discovered slices are much more error-dense than the overall population.
+
+Discovery Rate at a given IoU threshold measures how many attribute-defined reference groups are actually recovered by at least one predicted slice. In the results, I report this at 0.25 and 0.50.
+
+Mean Attribute Lift measures whether a slice is strongly enriched for a human-interpretable attribute relative to the full population.
+
+Together, these metrics tell us whether the slices are concentrated, subgroup-like, and semantically interpretable, instead of being just large collections of hard examples.
+\end{engscript}
+\begin{cnnote}
+\item `Discovery Rate` 口头解释一定要简单：多少个 reference subgroup 被找回来了。
+\item `Attribute Lift` 口头解释可以说成：有没有明显的可解释属性富集。
+\item 结尾要把这组指标和上一组指标区分开：上一组看 utility，这一组看 structure。
+\end{cnnote}
+
+\slidesection{Slide 10. Results: Main Quantitative Results}
+\begin{engscript}
+The main quantitative result is that the benchmark does separate the methods in a meaningful way.
+
+Loss-only is strongest on budgeted recall. Its Recall at 1, 3, and 5 is perfect, which tells us that it is extremely effective at harvesting errors quickly.
+
+Loss-cluster is strongest on purity and concentration. That suggests it is better at isolating smaller and cleaner local failure pockets.
+
+Feature-GMM is strongest on subgroup overlap and interpretability, especially on Discovery Rate at 0.25 and Mean Attribute Lift. That suggests it behaves more like coarse subgroup recovery.
+
+Most importantly, there is no global winner. If I only reported one metric, I would tell a very different story. So the results directly support the need for multi-metric evaluation.
+\end{engscript}
+\begin{cnnote}
+\item 这一页不要逐行读表。按 method behavior 讲最清楚。
+\item 重点是三种行为：error harvesting, pocket discovery, subgroup recovery。
+\item “no global winner” 这句一定要强调，这是 benchmark 有效的核心证据。
+\end{cnnote}
+
+\slidesection{Slide 11. Results: Recall Curves by Method (1/2)}
+\begin{engscript}
+These two recall curves make the first contrast very clear.
+
+Random behaves exactly like a floor baseline should. Early recall is low, and the curve rises slowly and almost linearly.
+
+Loss-only behaves in the opposite way. Its recall jumps to one at rank one, which means that a single large hard-example bucket already captures essentially all the errors.
+
+So both methods can cover errors eventually, but they do so in completely different ways. Random has no meaningful structure, while loss-only front-loads almost all the error coverage into one slice.
+\end{engscript}
+\begin{cnnote}
+\item 图页讲解不要太久，挑最明显的趋势说。
+\item “front-loads recall” 这个表达很好，用来形容 \texttt{loss\_only}。
+\item 这一页的作用是帮助老师直观看懂为什么 `Recall@K` 重要。
+\end{cnnote}
+
+\slidesection{Slide 12. Results: Recall Curves by Method (2/2)}
+\begin{engscript}
+The second pair of curves shows a more interesting trade-off.
+
+Loss-cluster accumulates recall gradually across many slices. This is exactly what we would expect if it is splitting the high-loss region into several small and precise pockets.
+
+Feature-GMM reaches stronger early recall than loss-cluster and approaches full coverage sooner, but it does so with broader and lower-purity slices.
+
+So the trade-off is visible even in the curve shape: loss-cluster is better for sharp local separation, while feature-GMM is better for broader subgroup-style coverage.
+\end{engscript}
+\begin{cnnote}
+\item 这里不要重复上一页，只讲 \texttt{loss\_cluster} 和 \texttt{feature\_gmm} 的差异。
+\item 可以边指图边说 “gradual accumulation” 和 “broader coverage”。
+\item 这页讲完后，老师应该已经能接受“不同 metric 对应不同 discovery behavior”。
+\end{cnnote}
+
+\slidesection{Slide 13. Results: Qualitative Error Modes}
+\begin{engscript}
+The qualitative slices are consistent with the quantitative story.
+
+For loss-cluster, the slices are relatively small, but they have high precision and high error concentration. That is exactly the pattern we expect from sharp local failure pockets.
+
+For feature-GMM, the slice is much larger and less pure, but it overlaps better with a broader attribute-defined subgroup, such as Male equals zero.
+
+So the qualitative evidence supports the quantitative metrics. Loss-cluster is better at finding small and clean pockets, while feature-GMM is better at recovering broader subgroup-like structure.
+\end{engscript}
+\begin{cnnote}
+\item 这一页不用逐个属性全部念出来，挑 1 到 2 个最有代表性的点。
+\item 核心任务是让 qualitative 和 quantitative 对上。
+\item 最后一句最好和上一页一致，形成统一叙事。
+\end{cnnote}
+
+\slidesection{Slide 14. Limitations}
+\begin{engscript}
+Now let me be explicit about the limitations.
+
+First, the empirical scope is still narrow. The current evidence comes only from CelebA, the Blond\_Hair task, and the validation split.
+
+Second, the reference groups are only proxies. Attribute-defined groups are useful, but they are not a perfect oracle for real error modes. In particular, single-attribute references can miss multi-factor failure patterns.
+
+Third, benchmark choices still matter. The conclusions depend on ranking, reference construction, and the IoU threshold. The fact that Discovery Rate at 0.50 is zero for all methods also tells us that strict subgroup recovery remains weak in the current setting.
+
+So this benchmark should be viewed as a structured and informative evaluation protocol, not as a complete ground-truth oracle.
+\end{engscript}
+\begin{cnnote}
+\item 这一页语气要客观，不要像“自我否定”，而是像正常学术边界说明。
+\item `DR@0.50 = 0` 是一个很好的客观点，能体现你不是只报好消息。
+\item 最后一句收成：informative proxy, not perfect oracle。
+\end{cnnote}
+
+\slidesection{Slide 15. Conclusion}
+\begin{engscript}
+To conclude, the most defensible takeaway is not that one method is the best.
+
+Instead, the current results show that this benchmark can separate at least three distinct behaviors: high-recall error harvesting, high-purity pocket discovery, and coarse subgroup recovery.
+
+That is exactly why the benchmark is useful. It gives us a way to compare discovery methods without collapsing everything into one misleading score.
+
+The key ingredients are straightforward: hide fine-grained attributes during discovery, build evaluation-time reference groups from held-out attributes, use complementary metrics to separate utility from structure, and compare methods with clearly different behaviors.
+
+So the main contribution is not a stronger classifier. It is a benchmark that makes error-mode discovery behavior visible and comparable.
+\end{engscript}
+\begin{cnnote}
+\item 结论不要再展开新内容，重点是收束。
+\item 第一行就说明：不是在回答“谁最好”。
+\item 最后一段就是整场汇报的核心 closing，建议熟练记忆。
+\end{cnnote}
+
+\slidesection{Slide 16. Q\&A / Backup}
+\begin{engscript}
+That is the end of the main presentation. Thank you for listening, and I am happy to discuss the design choices, the metrics, or the limitations in more detail.
+\end{engscript}
+\begin{cnnote}
+\item 这一页主要是收尾，不需要讲太长。
+\item 如果老师开始追问，就优先把回答拉回三条主线：fairness, review budget, interpretability。
+\end{cnnote}
+
+\slidesection{Optional Short Answers for Q\&A}
+\begin{engscript}
+\textbf{Why full-group reference instead of error-only reference?}
+ Because I want to evaluate whether a method recovers an underperforming subgroup, not just whether it overlaps with a bag of errors.
+
+\textbf{Why emphasize Recall@K instead of only full coverage?}
+ Because Recall@K is closer to a realistic review budget. In practice, a user usually inspects only a few top-ranked slices.
+
+\textbf{If loss-only wins recall, why do we still need clustering methods?}
+ Because finding many errors is not the same as separating them into interpretable and reusable failure modes.
+
+\textbf{Why is attribute lift useful?}
+ Because a useful error mode should not only be error-dense. It should also have some human-understandable semantic structure.
+\end{engscript}
+\begin{cnnote}
+\item 这部分不是正式逐字稿，而是备用短答。
+\item 如果老师问尖锐问题，先用一句直接回答，再补一句 benchmark 视角的解释。
+\item 不要把短答讲得太长，控制在 20 到 30 秒一题。
+\end{cnnote}
+
+\ifPDFTeX
+\end{CJK*}
+\fi
+\end{document}
