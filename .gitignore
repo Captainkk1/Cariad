@@ -25,6 +25,7 @@ htmlcov/
 outputs/**
 !outputs/**/
 !outputs/**/*.md
+!outputs/**/*.png
 results/
 tmp/
 
