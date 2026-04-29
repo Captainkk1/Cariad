@@ -48,6 +48,15 @@ def main() -> None:
     specs = args.spec or DEFAULT_SPECS
     run_dir = get_run_dir(cfg)
     sp = get_split(cfg["data"], args.split)
+    predictions_path = run_dir / f"predictions_{args.split}.parquet"
+    if not predictions_path.exists():
+        raise FileNotFoundError(
+            f"Missing {predictions_path.name}. Run training/inference first."
+        )
+    pred_meta = pd.read_parquet(
+        predictions_path,
+        columns=["sample_idx", "label", "pred", "is_error"],
+    ).set_index("sample_idx")
 
     target_attr = cfg["data"]["target_attribute"]
     for spec in specs:
@@ -68,6 +77,7 @@ def main() -> None:
         _export_grid(
             out_path=out_path,
             split_meta=sp,
+            pred_meta=pred_meta,
             sample_indices=sl["sample_indices"][: max(args.images_per_grid, 1)],
             title=_build_title(method, rank, pred),
             subtitle_lines=_build_subtitle(pred, target_attr),
@@ -102,13 +112,14 @@ def _build_subtitle(pred: dict, target_attr: str) -> list[str]:
     return [
         f"best ref: {pred.get('best_matching_ref') or '--'} | group IoU={pred['best_ref_iou']:.3f}",
         f"top attrs: {attr_text}",
-        f"target label shown in each tile: {target_attr}",
+        f"each tile shows y / pred / err for target: {target_attr}",
     ]
 
 
 def _export_grid(
     out_path: Path,
     split_meta,
+    pred_meta: pd.DataFrame,
     sample_indices: list[int],
     title: str,
     subtitle_lines: list[str],
@@ -135,9 +146,16 @@ def _export_grid(
     for ax, idx in zip(axes, sample_indices):
         fn = split_meta.filenames[idx]
         img = Image.open(split_meta.image_dir / fn).convert("RGB")
-        label = int(split_meta.attributes.iloc[idx][target_attr])
+        row = pred_meta.loc[int(idx)]
+        label = int(row["label"])
+        pred = int(row["pred"])
+        is_error = bool(row["is_error"])
         ax.imshow(img)
-        ax.set_title(f"y={label}", fontsize=8)
+        ax.set_title(
+            f"y={label} pred={pred} err={int(is_error)}",
+            fontsize=8,
+            color=("crimson" if is_error else "black"),
+        )
         ax.axis("off")
 
     for ax in axes[len(sample_indices):]:
@@ -146,7 +164,8 @@ def _export_grid(
     fig.suptitle(title, fontsize=12, y=0.98)
     fig.text(0.5, 0.93, subtitle_lines[0], ha="center", va="top", fontsize=9)
     fig.text(0.5, 0.90, subtitle_lines[1], ha="center", va="top", fontsize=9)
-    plt.tight_layout(rect=[0.02, 0.04, 0.98, 0.86])
+    fig.text(0.5, 0.87, subtitle_lines[2], ha="center", va="top", fontsize=9)
+    plt.tight_layout(rect=[0.02, 0.04, 0.98, 0.83])
     fig.savefig(out_path, dpi=180, bbox_inches="tight")
     plt.close(fig)
 
